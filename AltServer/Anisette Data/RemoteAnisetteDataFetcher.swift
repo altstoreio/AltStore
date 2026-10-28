@@ -170,7 +170,6 @@ private extension RemoteAnisetteDataFetcher
                 Logger.main.error("Preferred anisette server \(preferredURL.absoluteString, privacy: .public) failed, choosing another one. \(error.localizedDescription, privacy: .public)")
 
                 UserDefaults.standard.preferredAnisetteServerURL = nil
-                Keychain.shared.resetAnisetteIdentity()
 
                 failedURL = preferredURL
             }
