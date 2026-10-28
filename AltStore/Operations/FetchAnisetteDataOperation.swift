@@ -247,6 +247,13 @@ private extension FetchAnisetteDataOperation
         
         let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
         
+        // Apple rejects about half the sign-in requests carrying AltSign's default user agent with HTTP 503,
+        // and some servers advertise that same string, so only sign in with one that names a Darwin version.
+        if response.userAgent.contains("Darwin/")
+        {
+            ALTAppleAPI.shared.authenticationUserAgent = response.userAgent
+        }
+        
         // 2. Provision against this server unless we have a cached anisette identifier + adi.pb with the same client info.
         // A cached adi.pb from a different anisette implementation is no longer accepted, so discard it when the client info changes.
         let identity: AnisetteIdentity
