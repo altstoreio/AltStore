@@ -318,7 +318,9 @@ private extension RemoteAnisetteDataFetcher
         let darwinVersion = withUnsafeBytes(of: &systemInfo.release) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
         
         let osVersion = ProcessInfo.processInfo.operatingSystemVersion.stringValue
-        let clientInfo = "<\(deviceModel)> <macOS;\(osVersion);\(buildVersion)> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        
+        // GrandSlam rejects "<macOS;...>" with HTTP 503, so use "Mac OS X" like the system does (see #1875).
+        let clientInfo = "<\(deviceModel)> <Mac OS X;\(osVersion);\(buildVersion)> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
         let userAgent = "akd/1.0 CFNetwork/\(cfNetworkVersion) Darwin/\(darwinVersion)"
         return (clientInfo, userAgent)
     }
