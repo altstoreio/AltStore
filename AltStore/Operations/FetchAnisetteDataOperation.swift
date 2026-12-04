@@ -247,15 +247,15 @@ private extension FetchAnisetteDataOperation
         
         let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
         
-        // Apple rejects about half the sign-in requests carrying AltSign's default user agent with HTTP 503,
-        // and some servers advertise that same string, so only sign in with one that names a Darwin version.
-        if response.userAgent.contains("Darwin/")
-        {
-            ALTAppleAPI.shared.authenticationUserAgent = response.userAgent
-        }
+        // Identify as a current Mac to Apple, which keeps requiring 2FA for the outdated Mac the servers describe.
+        // These are from a real Mac, so update them together if they ever need changing.
+        let deviceDescription = "<Mac16,6> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+        
+        ALTAppleAPI.shared.authenticationUserAgent = userAgent
         
         // 2. Provision against this server unless we have a cached anisette identifier + adi.pb with the same client info.
-        // A cached adi.pb from a different anisette implementation is no longer accepted, so discard it when the client info changes.
+        // A cached adi.pb from a different anisette implementation is no longer accepted, so discard it when the server's client info changes.
         let identity: AnisetteIdentity
         let adiPB: Data
         if let id = Keychain.shared.anisetteIdentityKey, let pb = Keychain.shared.anisetteADIPB, Keychain.shared.anisetteProvisioningClientInfo == response.clientInfo
@@ -271,7 +271,7 @@ private extension FetchAnisetteDataOperation
             Logger.sideload.notice("No up-to-date cached adi.pb; running anisette provisioning against \(serverURL.absoluteString, privacy: .public).")
             
             identity = AnisetteIdentity.make()
-            adiPB = try await self.provision(against: serverURL, clientInfo: response.clientInfo, userAgent: response.userAgent, identity: identity)
+            adiPB = try await self.provision(against: serverURL, clientInfo: deviceDescription, userAgent: userAgent, identity: identity)
             
             Keychain.shared.anisetteIdentityKey = identity.bytes
             Keychain.shared.anisetteADIPB = adiPB
@@ -294,7 +294,7 @@ private extension FetchAnisetteDataOperation
             routingInfo: routingInfo,
             deviceUniqueIdentifier: identity.deviceID,
             deviceSerialNumber: "C02LKHBBFD57",
-            deviceDescription: response.clientInfo,
+            deviceDescription: deviceDescription,
             date: .now,
             locale: .current,
             timeZone: .current
