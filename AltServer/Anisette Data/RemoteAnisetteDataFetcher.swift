@@ -130,7 +130,8 @@ actor RemoteAnisetteDataFetcher
 
         let identity = AnisetteIdentity(bytes: identityKey)
 
-        let (clientInfo, userAgent) = try await self.fetchClientInfo(from: serverURL)
+        let (clientInfo, serverUserAgent) = try await self.fetchClientInfo(from: serverURL)
+        let (deviceDescription, userAgent) = self.currentMacClientInfo() ?? (clientInfo, serverUserAgent)
         guard Keychain.shared.anisetteProvisioningClientInfo == clientInfo else {
             throw AnisetteError.provisioningFailed(debugDescription: "The anisette server no longer matches the one that provisioned this identity.")
         }
@@ -143,7 +144,7 @@ actor RemoteAnisetteDataFetcher
                                   localUserID: identity.localUserID, routingInfo: routingInfo,
                                   deviceUniqueIdentifier: identity.deviceID,
                                   deviceSerialNumber: Self.placeholderSerialNumber,
-                                  deviceDescription: clientInfo, userAgent: userAgent)
+                                  deviceDescription: deviceDescription, userAgent: userAgent)
     }
 }
 
@@ -216,10 +217,11 @@ private extension RemoteAnisetteDataFetcher
 
     func fetchAnisetteData(from serverURL: URL) async throws -> RemoteAnisetteData
     {
-        // 1. Fetch client_info from the server.
-        let (clientInfo, userAgent) = try await self.fetchClientInfo(from: serverURL)
+        // 1. Fetch client_info from the server, but identify as this Mac to Apple (which keeps requiring 2FA for the outdated Mac the servers describe).
+        let (clientInfo, serverUserAgent) = try await self.fetchClientInfo(from: serverURL)
+        let (deviceDescription, userAgent) = self.currentMacClientInfo() ?? (clientInfo, serverUserAgent)
 
-        // 2. Reuse the provisioned identity, unless it was provisioned against different client info.
+        // 2. Reuse the provisioned identity, unless it was provisioned against different client info. (This is the server's client info rather than this Mac's, so updating macOS doesn't register a new Mac.)
         var identity: AnisetteIdentity
         var adiPB: Data
 
@@ -236,7 +238,7 @@ private extension RemoteAnisetteDataFetcher
             Logger.main.notice("No up-to-date cached adi.pb; running anisette provisioning against \(serverURL.absoluteString, privacy: .public).")
 
             identity = .make()
-            adiPB = try await self.provision(against: serverURL, clientInfo: clientInfo, userAgent: userAgent, identity: identity)
+            adiPB = try await self.provision(against: serverURL, clientInfo: deviceDescription, userAgent: userAgent, identity: identity)
 
             Keychain.shared.anisetteIdentityKey = identity.bytes
             Keychain.shared.anisetteADIPB = adiPB
@@ -251,7 +253,7 @@ private extension RemoteAnisetteDataFetcher
             Logger.main.notice("Anisette provisioning expired; creating one fresh identity.")
 
             identity = .make()
-            adiPB = try await self.provision(against: serverURL, clientInfo: clientInfo, userAgent: userAgent, identity: identity)
+            adiPB = try await self.provision(against: serverURL, clientInfo: deviceDescription, userAgent: userAgent, identity: identity)
 
             Keychain.shared.anisetteIdentityKey = identity.bytes
             Keychain.shared.anisetteADIPB = adiPB
@@ -264,14 +266,14 @@ private extension RemoteAnisetteDataFetcher
             throw AnisetteError.remoteServerInvalidResponse(serverURL: serverURL)
         }
 
-        // 5. Assemble the result. deviceDescription and userAgent must be the server's, so they match the client that generated the anisette data.
+        // 5. Assemble the result.
         let anisetteData = RemoteAnisetteData(machineID: machineID,
                                               oneTimePassword: oneTimePassword,
                                               localUserID: identity.localUserID,
                                               routingInfo: routingInfo,
                                               deviceUniqueIdentifier: identity.deviceID,
                                               deviceSerialNumber: RemoteAnisetteDataFetcher.placeholderSerialNumber,
-                                              deviceDescription: clientInfo,
+                                              deviceDescription: deviceDescription,
                                               userAgent: userAgent)
         return anisetteData
     }
@@ -293,15 +295,6 @@ private extension RemoteAnisetteDataFetcher
         guard !response.clientInfo.isEmpty, !response.clientInfo.contains("\r"), !response.clientInfo.contains("\n"),
               !response.userAgent.isEmpty, !response.userAgent.contains("\r"), !response.userAgent.contains("\n")
         else { throw AnisetteError.remoteServerInvalidResponse(serverURL: serverURL, debugDescription: "The server must supply a client_info and a user_agent.") }
-        
-        // Public anisette servers identify as macOS 10.12, which accounts with Advanced Data Protection can't sign in from
-        // (the 2FA code never arrives, and manually generated codes are rejected). Apple accepts their anisette data
-        // with a current client info, so identify as this Mac instead.
-        if !UserDefaults.standard.usesAnisetteServerClientInfo, let currentMac = self.currentMacClientInfo()
-        {
-            return currentMac
-        }
-        
         return (response.clientInfo, response.userAgent)
     }
     
@@ -318,7 +311,7 @@ private extension RemoteAnisetteDataFetcher
         
         let osVersion = ProcessInfo.processInfo.operatingSystemVersion.stringValue
         
-        // GrandSlam rejects "<macOS;...>" with HTTP 503, so use "Mac OS X" like the system does (see #1875).
+        // GrandSlam rejects "<macOS;...>" with HTTP 503, so use "Mac OS X" (see #1875).
         let clientInfo = "<\(deviceModel)> <Mac OS X;\(osVersion);\(buildVersion)> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
         let userAgent = "akd/1.0 CFNetwork/\(cfNetworkVersion) Darwin/\(darwinVersion)"
         return (clientInfo, userAgent)
