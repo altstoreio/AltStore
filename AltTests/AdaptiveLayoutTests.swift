@@ -63,6 +63,40 @@ final class AdaptiveLayoutTests: XCTestCase
             XCTAssertEqual(stackView.layoutMargins, expected)
         }
     }
+    @MainActor
+    func testWideLayoutGate()
+    {
+        let view = WideGateTestView()
+        
+        // (horizontalSizeClass, bounds width, expected isWideLayout, expected adaptiveContentWidth(640))
+        let cases: [(UITraitCollectionHorizontalSizeClass, CGFloat, Bool, CGFloat)] = [
+            (.compact, 393, false, 393),   // regular iPhone portrait
+            (.compact, 466, false, 466),   // iPhone Duo folded cover
+            (.compact, 951, false, 951),   // compact at any width never gates on
+            (.regular, 466, false, 466),   // regular trait but narrow window (Split View)
+            (.regular, 699, false, 699),   // just below width threshold
+            (.regular, 700, true, 640),    // threshold boundary
+            (.regular, 852, true, 640),    // regular iPhone landscape
+            (.regular, 951, true, 640),    // iPhone Duo unfolded
+        ]
+        
+        for (sizeClass, width, expectedWide, expectedAdaptiveWidth) in cases
+        {
+            view.stubTraits = UITraitCollection(horizontalSizeClass: sizeClass)
+            view.bounds = CGRect(x: 0, y: 0, width: width, height: 800)
+            XCTAssertEqual(view.isWideLayout, expectedWide)
+            XCTAssertEqual(view.adaptiveContentWidth(640), expectedAdaptiveWidth)
+        }
+    }
+}
+
+private class WideGateTestView: UIView
+{
+    var stubTraits: UITraitCollection?
+    
+    override var traitCollection: UITraitCollection {
+        return self.stubTraits ?? super.traitCollection
+    }
 }
 
 private class ResizeTestContentViewController: UIViewController, ScrollableContentViewController
