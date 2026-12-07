@@ -62,10 +62,12 @@ private extension AppScreenshotsViewController
         let layoutConfig = UICollectionViewCompositionalLayoutConfiguration()
         layoutConfig.contentInsetsReference = .layoutMargins
         
-        let preferredHeight = 400.0
-        let estimatedWidth = preferredHeight * (AppScreenshot.defaultAspectRatio.width / AppScreenshot.defaultAspectRatio.height)
-        
         let layout = UICollectionViewCompositionalLayout(sectionProvider: { [dataSource] (sectionIndex, layoutEnvironment) -> NSCollectionLayoutSection? in
+            // Scale screenshots down on short screens (e.g. unfolded iPhone Duo) so they don't dominate the height.
+            let containerHeight = layoutEnvironment.container.effectiveContentSize.height
+            let preferredHeight = min(400.0, max(220.0, containerHeight * 0.52))
+            let estimatedWidth = preferredHeight * (AppScreenshot.defaultAspectRatio.width / AppScreenshot.defaultAspectRatio.height)
+            
             let screenshotWidths = dataSource.items.map { screenshot in
                 var aspectRatio = screenshot.size ?? AppScreenshot.defaultAspectRatio
                 if aspectRatio.width > aspectRatio.height

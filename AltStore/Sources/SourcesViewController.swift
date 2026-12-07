@@ -108,6 +108,16 @@ class SourcesViewController: UICollectionViewController
     {
         super.viewDidLayoutSubviews()
         
+        // Cap list width on wide screens (e.g. unfolded iPhone Duo) instead of stretching rows edge-to-edge.
+        // The list layout insets relative to layout margins, so widen those instead of contentInset.
+        let sideInset = max(0, (self.collectionView.bounds.width - 640) / 2)
+        let leadingMargin = sideInset + 20
+        if self.collectionView.directionalLayoutMargins.leading != leadingMargin || self.collectionView.directionalLayoutMargins.trailing != leadingMargin
+        {
+            self.collectionView.directionalLayoutMargins.leading = leadingMargin
+            self.collectionView.directionalLayoutMargins.trailing = leadingMargin
+        }
+        
         // Vertically center placeholder view in gap below first item.
         
         let indexPath = IndexPath(item: 0, section: 0)

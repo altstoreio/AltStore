@@ -64,6 +64,7 @@ class FeaturedViewController: UICollectionViewController
     
     internal private(set) var searchController: RSTSearchController!
     private var searchBrowseViewController: BrowseViewController!
+    private var didCenterInitialGroup = false
     
     override func viewDidLoad()
     {
@@ -118,6 +119,17 @@ class FeaturedViewController: UICollectionViewController
         
         self.navigationController?.navigationBar.tintColor = .altPrimary
     }
+    
+    override func viewDidLayoutSubviews()
+    {
+        super.viewDidLayoutSubviews()
+        
+        guard !self.didCenterInitialGroup, self.collectionView.numberOfItems(inSection: Section.recentlyUpdated.rawValue) > 0 else { return }
+        self.didCenterInitialGroup = true
+        
+        // .groupPagingCentered doesn't center the first group on initial layout when groups are narrower than the container (e.g. wide screens).
+        self.collectionView.scrollToItem(at: IndexPath(item: 0, section: Section.recentlyUpdated.rawValue), at: .centeredHorizontally, animated: false)
+    }
 }
 
 private extension FeaturedViewController
@@ -141,7 +153,9 @@ private extension FeaturedViewController
                 let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(AppBannerView.standardHeight))
                 let item = NSCollectionLayoutItem(layoutSize: itemSize)
                 
-                let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(AppBannerView.standardHeight * 2 + spacing))
+                // Cap banner width on wide screens (e.g. unfolded iPhone Duo) so cards don't stretch edge-to-edge.
+                let groupWidth = min(layoutEnvironment.container.effectiveContentSize.width, 380)
+                let groupSize = NSCollectionLayoutSize(widthDimension: .absolute(groupWidth), heightDimension: .absolute(AppBannerView.standardHeight * 2 + spacing))
                 let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item, item]) // 2 items per group
                 group.interItemSpacing = .fixed(spacing)
                 
@@ -155,13 +169,16 @@ private extension FeaturedViewController
                 return layoutSection
                 
             case .categories:
-                let itemWidth = (layoutEnvironment.container.effectiveContentSize.width - spacing) / 2
+                // Add columns on wide screens (e.g. unfolded iPhone Duo) instead of stretching two tiles edge-to-edge.
+                let containerWidth = layoutEnvironment.container.effectiveContentSize.width
+                let columnCount = min(4, max(2, Int((containerWidth + spacing) / (240 + spacing))))
+                let itemWidth = (containerWidth - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)
                 let itemHeight = 90.0
                 let itemSize = NSCollectionLayoutSize(widthDimension: .absolute(itemWidth), heightDimension: .absolute(itemHeight))
                 let item = NSCollectionLayoutItem(layoutSize: itemSize)
                 
                 let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(itemHeight))
-                let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: [item, item]) // 2 items per group
+                let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: (0..<columnCount).map { _ in item })
                 group.interItemSpacing = .fixed(spacing)
                 
                 let layoutSection = NSCollectionLayoutSection(group: group)
@@ -193,7 +210,9 @@ private extension FeaturedViewController
                 let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: itemHeight)
                 let item = NSCollectionLayoutItem(layoutSize: itemSize)
                 
-                let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: itemHeight)
+                // Cap card width on wide screens (e.g. unfolded iPhone Duo) so cards don't stretch edge-to-edge.
+                let groupWidth = min(layoutEnvironment.container.effectiveContentSize.width, 380)
+                let groupSize = NSCollectionLayoutSize(widthDimension: .absolute(groupWidth), heightDimension: itemHeight)
                 let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item])
                 group.interItemSpacing = .fixed(spacing)
                 

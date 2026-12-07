@@ -75,6 +75,14 @@ class BrowseViewController: UICollectionViewController, PeekPopPreviewing
     
     @IBOutlet private var sourcesBarButtonItem: UIBarButtonItem!
     
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator)
+    {
+        super.viewWillTransition(to: size, with: coordinator)
+        
+        // Item sizes depend on width (capped on wide screens), so cached sizes are stale after a resize.
+        self.cachedItemSizes.removeAll()
+    }
+    
     override func viewDidLoad()
     {
         super.viewDidLoad()

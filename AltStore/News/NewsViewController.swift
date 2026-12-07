@@ -78,6 +78,14 @@ class NewsViewController: UICollectionViewController, PeekPopPreviewing
         NotificationCenter.default.addObserver(self, selector: #selector(NewsViewController.importApp(_:)), name: AppDelegate.importAppDeepLinkNotification, object: nil)
     }
     
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator)
+    {
+        super.viewWillTransition(to: size, with: coordinator)
+        
+        // Cell sizes depend on width (capped on wide screens), so cached sizes are stale after a resize.
+        self.cachedCellSizes.removeAll()
+    }
+    
     override func viewDidLoad()
     {
         super.viewDidLoad()
@@ -448,7 +456,9 @@ extension NewsViewController: UICollectionViewDelegateFlowLayout
             return previousSize
         }
         
-        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: collectionView.bounds.width)
+        // Cap item width on wide screens (e.g. unfolded iPhone Duo) so post images don't stretch edge-to-edge.
+        let itemWidth = min(collectionView.bounds.width, 720)
+        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: itemWidth)
         NSLayoutConstraint.activate([widthConstraint])
         defer { NSLayoutConstraint.deactivate([widthConstraint]) }
         
@@ -475,7 +485,11 @@ extension NewsViewController: UICollectionViewDelegateFlowLayout
     
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, insetForSectionAt section: Int) -> UIEdgeInsets
     {
-        var insets = UIEdgeInsets(top: 30, left: 0, bottom: 13, right: 0)
+        // Center items when their width is capped on wide screens (see sizeForItemAt).
+        let itemWidth = min(collectionView.bounds.width, 720)
+        let sideInset = max(0, (collectionView.bounds.width - itemWidth) / 2)
+        
+        var insets = UIEdgeInsets(top: 30, left: sideInset, bottom: 13, right: sideInset)
         
         if section == 0
         {
