@@ -75,8 +75,8 @@
             <constraints>
                 <constraint firstItem="dmf-hv-bwx" firstAttribute="top" secondItem="Kqf-Pv-ca3" secondAttribute="top" id="7yY-05-eHt"/>
                 <constraint firstAttribute="bottom" secondItem="dmf-hv-bwx" secondAttribute="bottom" id="Rrx-0k-6He"/>
-                <constraint firstItem="dmf-hv-bwx" firstAttribute="leading" secondItem="Kqf-Pv-ca3" secondAttribute="leadingMargin" id="W0V-sT-tXo"/>
-                <constraint firstAttribute="trailingMargin" secondItem="dmf-hv-bwx" secondAttribute="trailing" id="tgy-Zi-iZF"/>
+                <constraint firstItem="dmf-hv-bwx" firstAttribute="leading" secondItem="Kqf-Pv-ca3" secondAttribute="leading" constant="16" id="W0V-sT-tXo"/>
+                <constraint firstAttribute="trailing" secondItem="dmf-hv-bwx" secondAttribute="trailing" constant="16" id="tgy-Zi-iZF"/>
             </constraints>
             <connections>
                 <outlet property="bannerView" destination="Nop-pL-Icx" id="GiX-K1-5oz"/>
