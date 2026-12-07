@@ -36,6 +36,7 @@ class SourcesViewController: UICollectionViewController
 
     private var _viewDidAppear = false
     private weak var _installingApp: StoreApp?
+    private var defaultDirectionalLayoutMargins: NSDirectionalEdgeInsets?
     
     override func viewDidLoad()
     {
@@ -43,6 +44,7 @@ class SourcesViewController: UICollectionViewController
         
         let layout = self.makeLayout()
         self.collectionView.collectionViewLayout = layout
+        self.defaultDirectionalLayoutMargins = self.collectionView.directionalLayoutMargins
         
         self.navigationController?.view.tintColor = .altPrimary
         
@@ -102,6 +104,45 @@ class SourcesViewController: UICollectionViewController
         
         self._viewDidAppear = true
         self.handleAddSourceDeepLink()
+    }
+    
+    override func viewWillLayoutSubviews()
+    {
+        super.viewWillLayoutSubviews()
+        
+        guard let defaultMargins = self.defaultDirectionalLayoutMargins else { return }
+        
+        // Cap list width when wide (e.g. unfolded iPhone Duo) instead of stretching rows edge-to-edge.
+        // The list layout insets relative to layout margins, so widen those; restore pristine margins when ungated.
+        let margins: NSDirectionalEdgeInsets
+        if self.view.isWideLayout
+        {
+            let safeWidth = self.collectionView.bounds.width - self.collectionView.safeAreaInsets.left - self.collectionView.safeAreaInsets.right
+            let additional = max(0, (safeWidth - 640) / 2)
+            margins = NSDirectionalEdgeInsets(top: defaultMargins.top, leading: defaultMargins.leading + additional, bottom: defaultMargins.bottom, trailing: defaultMargins.trailing + additional)
+        }
+        else
+        {
+            margins = defaultMargins
+        }
+        
+        if self.collectionView.directionalLayoutMargins != margins
+        {
+            self.collectionView.directionalLayoutMargins = margins
+        }
+        
+        // Keep the empty-state placeholder aligned with the capped list column.
+        // (RSTPlaceholderView's stack view uses relative-arrangement margins, baseline 15pt from viewDidLoad.)
+        if let placeholderView = self.placeholderView
+        {
+            let additional = self.view.isWideLayout ? max(0, (self.collectionView.bounds.width - self.collectionView.safeAreaInsets.left - self.collectionView.safeAreaInsets.right - 640) / 2) : 0
+            let margin = 15 + additional
+            if placeholderView.stackView.directionalLayoutMargins.leading != margin || placeholderView.stackView.directionalLayoutMargins.trailing != margin
+            {
+                placeholderView.stackView.directionalLayoutMargins.leading = margin
+                placeholderView.stackView.directionalLayoutMargins.trailing = margin
+            }
+        }
     }
     
     override func viewDidLayoutSubviews() 
