@@ -62,10 +62,12 @@ private extension AppScreenshotsViewController
         let layoutConfig = UICollectionViewCompositionalLayoutConfiguration()
         layoutConfig.contentInsetsReference = .layoutMargins
         
-        let preferredHeight = 400.0
-        let estimatedWidth = preferredHeight * (AppScreenshot.defaultAspectRatio.width / AppScreenshot.defaultAspectRatio.height)
-        
         let layout = UICollectionViewCompositionalLayout(sectionProvider: { [dataSource] (sectionIndex, layoutEnvironment) -> NSCollectionLayoutSection? in
+            // Fixed height per layout class (never derived from the self-sized container, which feedback-loops).
+            let isWideLayout = layoutEnvironment.traitCollection.horizontalSizeClass == .regular && layoutEnvironment.container.effectiveContentSize.width >= 700
+            let preferredHeight = isWideLayout ? 300.0 : 400.0
+            let estimatedWidth = preferredHeight * (AppScreenshot.defaultAspectRatio.width / AppScreenshot.defaultAspectRatio.height)
+            
             let screenshotWidths = dataSource.items.map { screenshot in
                 var aspectRatio = screenshot.size ?? AppScreenshot.defaultAspectRatio
                 if aspectRatio.width > aspectRatio.height

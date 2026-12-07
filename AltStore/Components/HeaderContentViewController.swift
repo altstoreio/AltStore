@@ -335,11 +335,15 @@ class HeaderContentViewController<Header: UIView, Content: ScrollableContentView
         {
             statusBarHeight = 20
         }
-        else if let window = self.view.window ?? self.presentedViewController?.view.window
+        else if self.view.isWideLayout, let window = self.view.window ?? self.presentedViewController?.view.window
         {
             // The status bar can be vertical on iPhone Duo. Its height is not a top inset.
             let safeAreaFrame = self.view.convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
             statusBarHeight = max(0, safeAreaFrame.minY - self.view.bounds.minY)
+        }
+        else if let statusBarManager = (self.view.window ?? self.presentedViewController?.view.window)?.windowScene?.statusBarManager
+        {
+            statusBarHeight = statusBarManager.statusBarFrame.height
         }
         else
         {
@@ -347,7 +351,7 @@ class HeaderContentViewController<Header: UIView, Content: ScrollableContentView
         }
         
         // Only the top overlap affects vertical scrolling when navigation bars move to the side.
-        let navigationBarHeight = max(0, self.view.safeAreaInsets.top - statusBarHeight)
+        let navigationBarHeight = self.view.isWideLayout ? max(0, self.view.safeAreaInsets.top - statusBarHeight) : (self.navigationController?.navigationBar.bounds.height ?? self.view.safeAreaInsets.top)
         let cornerRadius = self.contentViewControllerShadowView.layer.cornerRadius
         
         let safeAreaFrame = self.view.safeAreaLayoutGuide.layoutFrame
@@ -356,10 +360,12 @@ class HeaderContentViewController<Header: UIView, Content: ScrollableContentView
         
         let backButtonSize = self.backButton.sizeThatFits(CGSize(width: Double.infinity, height: .infinity))
         let largestBackButtonDimension = max(backButtonSize.width, backButtonSize.height) // Enforce 1:1 aspect ratio.
-        var backButtonFrame = CGRect(x: safeAreaFrame.minX + inset, y: statusBarHeight, width: largestBackButtonDimension, height: largestBackButtonDimension)
+        var backButtonFrame = CGRect(x: self.view.isWideLayout ? safeAreaFrame.minX + inset : inset, y: statusBarHeight, width: largestBackButtonDimension, height: largestBackButtonDimension)
         
-        var headerFrame = CGRect(x: safeAreaFrame.minX + inset, y: 0, width: max(0, safeAreaFrame.width - inset * 2), height: self.headerView.bounds.height)
-        var contentFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.height)
+        // Cap header width when wide instead of stretching it edge-to-edge.
+        let headerWidth = self.view.isWideLayout ? min(max(0, safeAreaFrame.width - inset * 2), 640) : max(0, self.view.bounds.width - inset * 2)
+        var headerFrame = CGRect(x: self.view.isWideLayout ? safeAreaFrame.minX + (safeAreaFrame.width - headerWidth) / 2 : inset, y: 0, width: headerWidth, height: self.headerView.bounds.height)
+        var contentFrame = CGRect(x: self.view.isWideLayout ? safeAreaFrame.minX : 0, y: 0, width: self.view.isWideLayout ? safeAreaFrame.width : self.view.bounds.width, height: self.view.bounds.height)
         var backgroundIconFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.width)
         
         let backButtonPadding = 8.0
@@ -376,7 +382,8 @@ class HeaderContentViewController<Header: UIView, Content: ScrollableContentView
         }
         
         let minimumContentHeight = minimumHeaderY + headerFrame.height + padding // Minimum height for header + back button + spacing.
-        let maximumContentY = max(min(safeAreaFrame.width, safeAreaFrame.height) * 0.667, minimumContentHeight) // Initial Y-value of content view.
+        // Cap at 50% of safe-area height so short screens don't leave a huge empty header area.
+        let maximumContentY = self.view.isWideLayout ? max(min(min(safeAreaFrame.width, safeAreaFrame.height) * 0.667, safeAreaFrame.height * 0.50), minimumContentHeight) : max(self.view.bounds.width * 0.667, minimumContentHeight) // Initial Y-value of content view.
         
         contentFrame.origin.y = maximumContentY - self.scrollView.contentOffset.y
         headerFrame.origin.y = contentFrame.origin.y - padding - headerFrame.height
