@@ -231,17 +231,13 @@ class AppViewController: UIViewController
             self._shouldResetLayout = false
         }
                 
-        // Use safe-area geometry whenever insets are asymmetric (Duo cover/unfolded side bars),
-        // even when not wide; symmetric-inset phones keep the pristine bounds-based math.
-        let useSafeAreaLayout = self.view.isWideLayout || self.view.safeAreaInsets.left != self.view.safeAreaInsets.right
-        
         let statusBarHeight: Double
         
         if let navigationController, navigationController.presentingViewController != nil, navigationController.modalPresentationStyle != .fullScreen
         {
             statusBarHeight = 20
         }
-        else if useSafeAreaLayout, let window = self.view.window ?? self.presentedViewController?.view.window
+        else if self.view.isWideLayout, let window = self.view.window ?? self.presentedViewController?.view.window
         {
             // The status bar can be vertical on iPhone Duo. Its height is not a top inset.
             let safeAreaFrame = self.view.convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
@@ -257,7 +253,7 @@ class AppViewController: UIViewController
         }
         
         // Only the top overlap affects vertical scrolling when navigation bars move to the side.
-        let navigationBarHeight = useSafeAreaLayout ? max(0, self.view.safeAreaInsets.top - statusBarHeight) : (self.navigationController?.navigationBar.bounds.height ?? self.view.safeAreaInsets.top)
+        let navigationBarHeight = self.view.isWideLayout ? max(0, self.view.safeAreaInsets.top - statusBarHeight) : (self.navigationController?.navigationBar.bounds.height ?? self.view.safeAreaInsets.top)
         let cornerRadius = self.contentViewControllerShadowView.layer.cornerRadius
         
         // Keep custom controls clear of side-mounted bars and display cutouts.
@@ -266,13 +262,13 @@ class AppViewController: UIViewController
         let padding = 20 as CGFloat
         
         let backButtonSize = self.backButton.sizeThatFits(CGSize(width: 1000, height: 1000))
-        var backButtonFrame = CGRect(x: useSafeAreaLayout ? safeAreaFrame.minX + inset : inset, y: statusBarHeight,
+        var backButtonFrame = CGRect(x: self.view.isWideLayout ? safeAreaFrame.minX + inset : inset, y: statusBarHeight,
                                      width: backButtonSize.width + 20, height: backButtonSize.height + 20)
         
         // Cap banner width when wide instead of stretching it edge-to-edge.
-        let headerWidth = useSafeAreaLayout ? min(max(0, safeAreaFrame.width - inset * 2), 640) : max(0, self.view.bounds.width - inset * 2)
-        var headerFrame = CGRect(x: useSafeAreaLayout ? safeAreaFrame.minX + (safeAreaFrame.width - headerWidth) / 2 : inset, y: 0, width: headerWidth, height: self.bannerView.bounds.height)
-        var contentFrame = CGRect(x: useSafeAreaLayout ? safeAreaFrame.minX : 0, y: 0, width: useSafeAreaLayout ? safeAreaFrame.width : self.view.bounds.width, height: self.view.bounds.height)
+        let headerWidth = self.view.isWideLayout ? min(max(0, safeAreaFrame.width - inset * 2), 640) : max(0, self.view.bounds.width - inset * 2)
+        var headerFrame = CGRect(x: self.view.isWideLayout ? safeAreaFrame.minX + (safeAreaFrame.width - headerWidth) / 2 : inset, y: 0, width: headerWidth, height: self.bannerView.bounds.height)
+        var contentFrame = CGRect(x: self.view.isWideLayout ? safeAreaFrame.minX : 0, y: 0, width: self.view.isWideLayout ? safeAreaFrame.width : self.view.bounds.width, height: self.view.bounds.height)
         var backgroundIconFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.width)
         
         let minimumHeaderY = backButtonFrame.maxY + 8
@@ -280,7 +276,7 @@ class AppViewController: UIViewController
         let minimumContentY = minimumHeaderY + headerFrame.height + padding
         // A wide, short window should not push the app's content below the fold.
         // Cap at 50% of safe-area height so short screens don't leave a huge empty header area.
-        let maximumContentY = useSafeAreaLayout ? max(minimumContentY, min(min(safeAreaFrame.width, safeAreaFrame.height) * 0.667, safeAreaFrame.height * 0.50)) : self.view.bounds.width * 0.667
+        let maximumContentY = self.view.isWideLayout ? max(minimumContentY, min(min(safeAreaFrame.width, safeAreaFrame.height) * 0.667, safeAreaFrame.height * 0.50)) : self.view.bounds.width * 0.667
         
         // A full blur is too much, so we reduce the visible blur by 0.3, resulting in 70% blur.
         let minimumBlurFraction = 0.3 as CGFloat
