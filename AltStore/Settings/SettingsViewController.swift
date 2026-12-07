@@ -126,38 +126,35 @@ class SettingsViewController: UITableViewController
         NotificationCenter.default.addObserver(self, selector: #selector(SettingsViewController.openErrorLog(_:)), name: ToastView.openErrorLogNotification, object: nil)
     }
     
-    private var defaultDirectionalLayoutMargins: NSDirectionalEdgeInsets?
-    
     override func viewWillLayoutSubviews()
     {
         super.viewWillLayoutSubviews()
         
-        guard let defaultMargins = self.defaultDirectionalLayoutMargins else { return }
-        
-        // Cap table width when wide (e.g. unfolded iPhone Duo) so rows don't slide under the side tab pill.
-        let margins: NSDirectionalEdgeInsets
+        // Cap table width when wide (e.g. unfolded iPhone Duo) so rows don't stretch edge-to-edge
+        // or slide under the side tab pill. Inset-grouped sections are laid out within the safe
+        // area, so shrink it symmetrically via additionalSafeAreaInsets (contentInset and
+        // directional margins only shift cell content, leaving the pills full-bleed).
+        let sideInset: CGFloat
         if self.view.isWideLayout
         {
-            let safeWidth = self.tableView.bounds.width - self.tableView.safeAreaInsets.left - self.tableView.safeAreaInsets.right
-            let additional = max(0, (safeWidth - 640) / 2)
-            margins = NSDirectionalEdgeInsets(top: defaultMargins.top, leading: defaultMargins.leading + additional, bottom: defaultMargins.bottom, trailing: defaultMargins.trailing + additional)
+            let safeWidth = self.view.bounds.width - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right
+            sideInset = max(0, (safeWidth - 640) / 2)
         }
         else
         {
-            margins = defaultMargins
+            sideInset = 0
         }
         
-        if self.tableView.directionalLayoutMargins != margins
+        if self.additionalSafeAreaInsets.left != sideInset || self.additionalSafeAreaInsets.right != sideInset
         {
-            self.tableView.directionalLayoutMargins = margins
+            self.additionalSafeAreaInsets.left = sideInset
+            self.additionalSafeAreaInsets.right = sideInset
         }
     }
     
     override func viewDidLoad()
     {
         super.viewDidLoad()
-        
-        self.defaultDirectionalLayoutMargins = self.tableView.directionalLayoutMargins
         
         let nib = UINib(nibName: "SettingsHeaderFooterView", bundle: nil)
         self.prototypeHeaderFooterView = nib.instantiate(withOwner: nil, options: nil)[0] as? SettingsHeaderFooterView
