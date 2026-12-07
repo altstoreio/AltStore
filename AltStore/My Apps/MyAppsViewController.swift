@@ -62,6 +62,17 @@ class MyAppsViewController: UICollectionViewController, PeekPopPreviewing
     // Cache
     private var cachedUpdateSizes = [String: CGSize]()
     
+    /// Side margin aligning section headers with the capped, centered content column when wide.
+    /// Supplementary views span the full content width (ignoring section insets), so their
+    /// margins must absorb the same centering offset applied to items via section insets.
+    private var contentSideMargin: CGFloat {
+        guard self.view.isWideLayout else { return self.view.layoutMargins.left }
+        
+        let contentWidth = self.collectionView.bounds.width - self.collectionView.adjustedContentInset.left - self.collectionView.adjustedContentInset.right
+        let itemWidth = min(contentWidth, 640)
+        return self.view.layoutMargins.left + max(0, (contentWidth - itemWidth) / 2)
+    }
+    
     required init?(coder aDecoder: NSCoder)
     {
         super.init(coder: aDecoder)
@@ -1775,6 +1786,12 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "UpdatesHeader", for: indexPath) as! UpdatesCollectionHeaderView
             
             UIView.performWithoutAnimation {
+                if self.view.isWideLayout
+                {
+                    headerView.layoutMargins.left = self.contentSideMargin
+                    headerView.layoutMargins.right = self.contentSideMargin
+                }
+                
                 headerView.button.backgroundColor = UIColor.altPrimary.withAlphaComponent(0.15)
                 headerView.button.setTitle("▾", for: .normal)
                 headerView.button.titleLabel?.font = UIFont.boldSystemFont(ofSize: 28)
@@ -1801,8 +1818,8 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "ActiveAppsHeader", for: indexPath) as! InstalledAppsCollectionHeaderView
             
             UIView.performWithoutAnimation {
-                headerView.layoutMargins.left = self.view.layoutMargins.left
-                headerView.layoutMargins.right = self.view.layoutMargins.right
+                headerView.layoutMargins.left = self.contentSideMargin
+                headerView.layoutMargins.right = self.contentSideMargin
                 
                 if UserDefaults.standard.activeAppsLimit == nil
                 {
@@ -1839,8 +1856,8 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "InactiveAppsHeader", for: indexPath) as! InstalledAppsCollectionHeaderView
             
             UIView.performWithoutAnimation {
-                headerView.layoutMargins.left = self.view.layoutMargins.left
-                headerView.layoutMargins.right = self.view.layoutMargins.right
+                headerView.layoutMargins.left = self.contentSideMargin
+                headerView.layoutMargins.right = self.contentSideMargin
                 
                 headerView.textLabel.text = NSLocalizedString("Inactive", comment: "")
                 headerView.button.setTitle(nil, for: .normal)

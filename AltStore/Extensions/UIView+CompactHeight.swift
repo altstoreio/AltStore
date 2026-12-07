@@ -11,8 +11,13 @@ import UIKit
 extension UIView
 {
     var isExtraCompactHeight: Bool {
-        // Use the current view size so folding, rotation, and window resizing are reflected.
-        return self.bounds.height < 600
+        // Regular-width environments (Duo unfolded, iPad) measure the view itself so folding, rotation,
+        // and window resizing are reflected. Compact environments keep the pristine screen-based check,
+        // leaving phone layouts unchanged.
+        if traitCollection.horizontalSizeClass == .regular {
+            return bounds.height < 600
+        }
+        return UIScreen.main.fixedCoordinateSpace.bounds.height < 600
     }
     
     /// Wide = horizontally regular trait AND a genuinely wide container.
