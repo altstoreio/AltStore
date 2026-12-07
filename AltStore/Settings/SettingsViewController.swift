@@ -126,9 +126,38 @@ class SettingsViewController: UITableViewController
         NotificationCenter.default.addObserver(self, selector: #selector(SettingsViewController.openErrorLog(_:)), name: ToastView.openErrorLogNotification, object: nil)
     }
     
+    private var defaultDirectionalLayoutMargins: NSDirectionalEdgeInsets?
+    
+    override func viewWillLayoutSubviews()
+    {
+        super.viewWillLayoutSubviews()
+        
+        guard let defaultMargins = self.defaultDirectionalLayoutMargins else { return }
+        
+        // Cap table width when wide (e.g. unfolded iPhone Duo) so rows don't slide under the side tab pill.
+        let margins: NSDirectionalEdgeInsets
+        if self.view.isWideLayout
+        {
+            let safeWidth = self.tableView.bounds.width - self.tableView.safeAreaInsets.left - self.tableView.safeAreaInsets.right
+            let additional = max(0, (safeWidth - 640) / 2)
+            margins = NSDirectionalEdgeInsets(top: defaultMargins.top, leading: defaultMargins.leading + additional, bottom: defaultMargins.bottom, trailing: defaultMargins.trailing + additional)
+        }
+        else
+        {
+            margins = defaultMargins
+        }
+        
+        if self.tableView.directionalLayoutMargins != margins
+        {
+            self.tableView.directionalLayoutMargins = margins
+        }
+    }
+    
     override func viewDidLoad()
     {
         super.viewDidLoad()
+        
+        self.defaultDirectionalLayoutMargins = self.tableView.directionalLayoutMargins
         
         let nib = UINib(nibName: "SettingsHeaderFooterView", bundle: nil)
         self.prototypeHeaderFooterView = nib.instantiate(withOwner: nil, options: nil)[0] as? SettingsHeaderFooterView
@@ -409,7 +438,8 @@ private extension SettingsViewController
     
     func preferredHeight(for settingsHeaderFooterView: SettingsHeaderFooterView, in section: Section, isHeader: Bool) -> CGFloat
     {
-        let widthConstraint = settingsHeaderFooterView.contentView.widthAnchor.constraint(equalToConstant: tableView.bounds.width)
+        let prototypeWidth = self.view.isWideLayout ? min(tableView.bounds.width, 640) : tableView.bounds.width
+        let widthConstraint = settingsHeaderFooterView.contentView.widthAnchor.constraint(equalToConstant: prototypeWidth)
         NSLayoutConstraint.activate([widthConstraint])
         defer { NSLayoutConstraint.deactivate([widthConstraint]) }
         

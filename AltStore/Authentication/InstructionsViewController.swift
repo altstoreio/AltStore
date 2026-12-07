@@ -52,6 +52,15 @@ class InstructionsViewController: UIViewController
             margins.top = 0
             margins.bottom = margins.left
         }
+        
+        // Cap content width when wide (e.g. unfolded iPhone Duo) to a centered 440pt column.
+        if self.view.isWideLayout
+        {
+            let safeWidth = self.view.safeAreaLayoutGuide.layoutFrame.width
+            let sideMargin = max(margins.left, (safeWidth - 440) / 2)
+            margins.left = sideMargin
+            margins.right = sideMargin
+        }
 
         if self.contentStackView.layoutMargins != margins
         {

@@ -17,6 +17,7 @@ class AuthenticationViewController: UIViewController
     
     private weak var toastView: ToastView?
     private var defaultContentSpacing: CGFloat = 0
+    private var defaultContentMargins: UIEdgeInsets = .zero
     
     @IBOutlet private var appleIDTextField: UITextField!
     @IBOutlet private var passwordTextField: UITextField!
@@ -42,6 +43,7 @@ class AuthenticationViewController: UIViewController
         }
 
         self.defaultContentSpacing = self.contentStackView.spacing
+        self.defaultContentMargins = self.contentStackView.layoutMargins
         
         NotificationCenter.default.addObserver(self, selector: #selector(AuthenticationViewController.textFieldDidChangeText(_:)), name: UITextField.textDidChangeNotification, object: self.appleIDTextField)
         NotificationCenter.default.addObserver(self, selector: #selector(AuthenticationViewController.textFieldDidChangeText(_:)), name: UITextField.textDidChangeNotification, object: self.passwordTextField)
@@ -57,6 +59,21 @@ class AuthenticationViewController: UIViewController
         if self.contentStackView.spacing != spacing
         {
             self.contentStackView.spacing = spacing
+        }
+        
+        // Cap form width when wide (e.g. unfolded iPhone Duo) to a centered 440pt column.
+        var margins = self.defaultContentMargins
+        if self.view.isWideLayout
+        {
+            let safeWidth = self.view.safeAreaLayoutGuide.layoutFrame.width
+            let sideMargin = max(margins.left, (safeWidth - 440) / 2)
+            margins.left = sideMargin
+            margins.right = sideMargin
+        }
+        
+        if self.contentStackView.layoutMargins != margins
+        {
+            self.contentStackView.layoutMargins = margins
         }
     }
     
