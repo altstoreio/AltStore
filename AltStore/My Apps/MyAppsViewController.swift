@@ -70,6 +70,24 @@ class MyAppsViewController: UICollectionViewController, PeekPopPreviewing
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.importApp(_:)), name: AppDelegate.importAppDeepLinkNotification, object: nil)
     }
     
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator)
+    {
+        super.viewWillTransition(to: size, with: coordinator)
+        
+        // Update cell sizes depend on width (capped when wide), so cached sizes are stale after a resize.
+        self.cachedUpdateSizes.removeAll()
+    }
+    
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?)
+    {
+        super.traitCollectionDidChange(previousTraitCollection)
+        
+        if self.traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass
+        {
+            self.cachedUpdateSizes.removeAll()
+        }
+    }
+    
     override func viewDidLoad()
     {
         super.viewDidLoad()
@@ -2086,13 +2104,26 @@ extension MyAppsViewController
 
 extension MyAppsViewController: UICollectionViewDelegateFlowLayout
 {
+    /// Header/footer width matching capped item widths when wide (see sizeForItemAt).
+    func adaptiveHeaderWidth(for collectionView: UICollectionView) -> CGFloat
+    {
+        guard self.view.isWideLayout else { return collectionView.bounds.width }
+        
+        let contentWidth = collectionView.bounds.width - collectionView.adjustedContentInset.left - collectionView.adjustedContentInset.right
+        return min(contentWidth, 640)
+    }
+    
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize
     {
+        // Cap item width when wide (e.g. unfolded iPhone Duo) instead of stretching rows edge-to-edge.
+        let contentWidth = collectionView.bounds.width - collectionView.adjustedContentInset.left - collectionView.adjustedContentInset.right
+        let itemWidth = self.view.isWideLayout ? min(contentWidth, 640) : collectionView.bounds.width
+        
         let section = Section.allCases[indexPath.section]
         switch section
         {
         case .noUpdates:
-            let size = CGSize(width: collectionView.bounds.width, height: 44)
+            let size = CGSize(width: itemWidth, height: 44)
             return size
             
         case .updates:
@@ -2104,11 +2135,11 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
             }
             
             // Manually change cell's width to prevent conflicting with UIView-Encapsulated-Layout-Width constraints.
-            self.prototypeUpdateCell.frame.size.width = collectionView.bounds.width
+            self.prototypeUpdateCell.frame.size.width = itemWidth
             
             self.dataSource.cellConfigurationHandler(self.prototypeUpdateCell, item, indexPath)
             
-            let size = self.prototypeUpdateCell.systemLayoutSizeFitting(CGSize(width: collectionView.frame.width, height: UIView.layoutFittingCompressedSize.height),
+            let size = self.prototypeUpdateCell.systemLayoutSizeFitting(CGSize(width: itemWidth, height: UIView.layoutFittingCompressedSize.height),
                                                                         withHorizontalFittingPriority: .required, // Width is fixed
                                                                         verticalFittingPriority: .fittingSizeLevel) // Height can be as large as needed
             
@@ -2116,7 +2147,7 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
             return size
             
         case .activeApps, .inactiveApps:
-            return CGSize(width: collectionView.bounds.width, height: 88)
+            return CGSize(width: itemWidth, height: 88)
         }
     }
     
@@ -2128,11 +2159,11 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
         case .noUpdates: return .zero
         case .updates:
             let height: CGFloat = (self.updatesDataSource.fetchedResultsController.fetchedObjects?.count ?? 0 > maximumCollapsedUpdatesCount) ? 26 : 0
-            return CGSize(width: collectionView.bounds.width, height: height)
+            return CGSize(width: self.adaptiveHeaderWidth(for: collectionView), height: height)
             
-        case .activeApps: return CGSize(width: collectionView.bounds.width, height: 29)
+        case .activeApps: return CGSize(width: self.adaptiveHeaderWidth(for: collectionView), height: 29)
         case .inactiveApps where self.inactiveAppsDataSource.itemCount == 0: return .zero
-        case .inactiveApps: return CGSize(width: collectionView.bounds.width, height: 29)
+        case .inactiveApps: return CGSize(width: self.adaptiveHeaderWidth(for: collectionView), height: 29)
         }
     }
     
@@ -2147,7 +2178,7 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
             let footerView = InstalledAppsCollectionFooterView.nib.instantiate(withOwner: nil).first as! InstalledAppsCollectionFooterView
             self.configureAppIDsFooterView(footerView)
                                     
-            let size = footerView.systemLayoutSizeFitting(CGSize(width: collectionView.frame.width, height: UIView.layoutFittingExpandedSize.height),
+            let size = footerView.systemLayoutSizeFitting(CGSize(width: self.adaptiveHeaderWidth(for: collectionView), height: UIView.layoutFittingExpandedSize.height),
                                                           withHorizontalFittingPriority: .required,
                                                           verticalFittingPriority: .fittingSizeLevel)
             return size
@@ -2169,12 +2200,21 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
     func collectionView(_ myCV: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, insetForSectionAt section: Int) -> UIEdgeInsets
     {
         let section = Section.allCases[section]
+        let baseInsets: UIEdgeInsets
         switch section
         {
         case .noUpdates where self.updatesDataSource.itemCount != 0: return .zero
         case .updates where self.updatesDataSource.itemCount == 0: return .zero
-        default: return UIEdgeInsets(top: 12, left: 0, bottom: 20, right: 0)
+        default: baseInsets = UIEdgeInsets(top: 12, left: 0, bottom: 20, right: 0)
         }
+        
+        guard self.view.isWideLayout else { return baseInsets }
+        
+        // Center capped rows/headers in the content area (see sizeForItemAt).
+        let contentWidth = myCV.bounds.width - myCV.adjustedContentInset.left - myCV.adjustedContentInset.right
+        let itemWidth = min(contentWidth, 640)
+        let sideInset = baseInsets.left + max(0, (contentWidth - itemWidth) / 2)
+        return UIEdgeInsets(top: baseInsets.top, left: sideInset, bottom: baseInsets.bottom, right: sideInset)
     }
 }
 
