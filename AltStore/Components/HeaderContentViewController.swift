@@ -344,7 +344,9 @@ class HeaderContentViewController<Header: UIView, Content: ScrollableContentView
         let largestBackButtonDimension = max(backButtonSize.width, backButtonSize.height) // Enforce 1:1 aspect ratio.
         var backButtonFrame = CGRect(x: inset, y: statusBarHeight, width: largestBackButtonDimension, height: largestBackButtonDimension)
         
-        var headerFrame = CGRect(x: inset, y: 0, width: self.view.bounds.width - inset * 2, height: self.headerView.bounds.height)
+        // Cap header width on wide screens (e.g. unfolded iPhone Duo) instead of stretching it edge-to-edge.
+        let headerWidth = min(max(0, self.view.bounds.width - inset * 2), 640)
+        var headerFrame = CGRect(x: (self.view.bounds.width - headerWidth) / 2, y: 0, width: headerWidth, height: self.headerView.bounds.height)
         var contentFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.height)
         var backgroundIconFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.width)
         
@@ -362,7 +364,8 @@ class HeaderContentViewController<Header: UIView, Content: ScrollableContentView
         }
         
         let minimumContentHeight = minimumHeaderY + headerFrame.height + padding // Minimum height for header + back button + spacing.
-        let maximumContentY = max(self.view.bounds.width * 0.667, minimumContentHeight) // Initial Y-value of content view.
+        // Cap at 55% of height so short screens (e.g. unfolded iPhone Duo) don't leave a huge empty header area.
+        let maximumContentY = max(min(self.view.bounds.width * 0.667, self.view.bounds.height * 0.55), minimumContentHeight) // Initial Y-value of content view.
         
         contentFrame.origin.y = maximumContentY - self.scrollView.contentOffset.y
         headerFrame.origin.y = contentFrame.origin.y - padding - headerFrame.height

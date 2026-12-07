@@ -246,14 +246,17 @@ class AppViewController: UIViewController
         var backButtonFrame = CGRect(x: inset, y: statusBarHeight,
                                      width: backButtonSize.width + 20, height: backButtonSize.height + 20)
         
-        var headerFrame = CGRect(x: inset, y: 0, width: self.view.bounds.width - inset * 2, height: self.bannerView.bounds.height)
+        // Cap banner width on wide screens (e.g. unfolded iPhone Duo) instead of stretching it edge-to-edge.
+        let headerWidth = min(max(0, self.view.bounds.width - inset * 2), 640)
+        var headerFrame = CGRect(x: (self.view.bounds.width - headerWidth) / 2, y: 0, width: headerWidth, height: self.bannerView.bounds.height)
         var contentFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.height)
         var backgroundIconFrame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.view.bounds.width)
         
         let minimumHeaderY = backButtonFrame.maxY + 8
         
         let minimumContentY = minimumHeaderY + headerFrame.height + padding
-        let maximumContentY = self.view.bounds.width * 0.667
+        // Cap at 55% of height so short screens (e.g. unfolded iPhone Duo) don't leave a huge empty header area.
+        let maximumContentY = max(minimumContentY, min(self.view.bounds.width * 0.667, self.view.bounds.height * 0.55))
         
         // A full blur is too much, so we reduce the visible blur by 0.3, resulting in 70% blur.
         let minimumBlurFraction = 0.3 as CGFloat
