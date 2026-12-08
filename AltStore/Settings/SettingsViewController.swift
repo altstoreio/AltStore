@@ -135,9 +135,9 @@ class SettingsViewController: UITableViewController
         
         guard let defaultTableMargins else { return }
         
-        // Keep content and the custom row pills (InsetGroupTableViewCell) inside the safe area
-        // when the side tab bar makes the horizontal insets asymmetric (folded Duo cover), and
-        // cap them to a centered 640pt column when wide (unfolded Duo).
+        // Keep the custom row pills (InsetGroupTableViewCell) inside the safe area when the side
+        // tab bar makes the horizontal insets asymmetric (folded Duo cover), and cap them to a
+        // centered 640pt column when wide (unfolded Duo).
         // This only reads the safe area and never modifies it, so layout cannot feed back into itself.
         let safeInsets = self.view.safeAreaInsets
         let safeWidth = self.view.bounds.width - safeInsets.left - safeInsets.right
@@ -170,7 +170,8 @@ class SettingsViewController: UITableViewController
             }
         }
         
-        // Shift the cell/header content by the same amount as the pills.
+        // The table margins position the trailing content and section headers; cells and headers
+        // add their own leading margin on top to stay aligned inside the pills.
         let margins = NSDirectionalEdgeInsets(top: defaultTableMargins.top,
                                              leading: defaultTableMargins.leading + additionalCellInsets.leading,
                                              bottom: defaultTableMargins.bottom,
@@ -178,6 +179,30 @@ class SettingsViewController: UITableViewController
         if self.tableView.directionalLayoutMargins != margins
         {
             self.tableView.directionalLayoutMargins = margins
+        }
+    }
+    
+    override func viewDidLayoutSubviews()
+    {
+        super.viewDidLayoutSubviews()
+        
+        // Re-apply after the layout settles: a fold can resize the window without reloading the
+        // cells or headers that are already on screen.
+        for case let cell as InsetGroupTableViewCell in self.tableView.visibleCells
+        {
+            cell.additionalHorizontalInsets = self.additionalCellInsets
+        }
+        
+        for section in 0..<self.tableView.numberOfSections
+        {
+            if let headerView = self.tableView.headerView(forSection: section) as? SettingsHeaderFooterView
+            {
+                self.applyHorizontalInsets(to: headerView)
+            }
+            if let footerView = self.tableView.footerView(forSection: section) as? SettingsHeaderFooterView
+            {
+                self.applyHorizontalInsets(to: footerView)
+            }
         }
     }
     
@@ -348,6 +373,9 @@ private extension SettingsViewController
         
         settingsHeaderFooterView.layoutMargins.bottom = isHeader ? 0 : 8
         
+        // Keep the header/footer text aligned inside the row pills.
+        self.applyHorizontalInsets(to: settingsHeaderFooterView)
+        
         switch section
         {
         case .signIn:
@@ -475,6 +503,18 @@ private extension SettingsViewController
         
         let size = settingsHeaderFooterView.contentView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         return size.height
+    }
+    
+    func applyHorizontalInsets(to settingsHeaderFooterView: SettingsHeaderFooterView)
+    {
+        if self.additionalCellInsets.leading == 0 && self.additionalCellInsets.trailing == 0
+        {
+            settingsHeaderFooterView.contentView.directionalLayoutMargins.leading = 0
+        }
+        else
+        {
+            settingsHeaderFooterView.contentView.directionalLayoutMargins.leading = 30 + self.additionalCellInsets.leading
+        }
     }
     
     func isSectionHidden(_ section: Section) -> Bool
