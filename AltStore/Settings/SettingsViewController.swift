@@ -127,38 +127,33 @@ class SettingsViewController: UITableViewController
     }
     
     private var additionalCellInsets: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+    private var defaultTableMargins: NSDirectionalEdgeInsets?
     
     override func viewWillLayoutSubviews()
     {
         super.viewWillLayoutSubviews()
         
-        // Cap table width when wide (e.g. unfolded iPhone Duo) so rows don't stretch edge-to-edge
-        // or slide under the side tab pill. additionalSafeAreaInsets moves the cell content, while
-        // the custom row pills (InsetGroupTableViewCell) get matching offsets of their own.
-        // safeAreaInsets already includes additionalSafeAreaInsets, so subtract them back out to
-        // avoid the cap feeding back into itself.
-        let systemLeftInset = max(0, self.view.safeAreaInsets.left - self.additionalSafeAreaInsets.left)
-        let systemRightInset = max(0, self.view.safeAreaInsets.right - self.additionalSafeAreaInsets.right)
-        let safeWidth = self.view.bounds.width - systemLeftInset - systemRightInset
+        guard let defaultTableMargins else { return }
+        
+        // Keep content and the custom row pills (InsetGroupTableViewCell) inside the safe area
+        // when the side tab bar makes the horizontal insets asymmetric (folded Duo cover), and
+        // cap them to a centered 640pt column when wide (unfolded Duo).
+        // This only reads the safe area and never modifies it, so layout cannot feed back into itself.
+        let safeInsets = self.view.safeAreaInsets
+        let safeWidth = self.view.bounds.width - safeInsets.left - safeInsets.right
         
         let sideInset = self.view.isWideLayout ? max(0, (safeWidth - 640) / 2) : 0
-        
-        if self.additionalSafeAreaInsets.left != sideInset || self.additionalSafeAreaInsets.right != sideInset
-        {
-            self.additionalSafeAreaInsets.left = sideInset
-            self.additionalSafeAreaInsets.right = sideInset
-        }
         
         let additionalCellInsets: (leading: CGFloat, trailing: CGFloat)
         if self.view.isWideLayout
         {
-            additionalCellInsets = (max(0, systemLeftInset + sideInset - 15), max(0, systemRightInset + sideInset - 15))
+            additionalCellInsets = (max(0, safeInsets.left + sideInset - 15), max(0, safeInsets.right + sideInset - 15))
         }
-        else if systemLeftInset != systemRightInset
+        else if safeInsets.left != safeInsets.right
         {
             // Folded Duo cover (or any asymmetric side-bar layout): keep the pills 16pt inside the
             // safe area on both sides, matching the News/My Apps cards.
-            additionalCellInsets = (max(0, systemLeftInset + 16 - 15), max(0, systemRightInset + 16 - 15))
+            additionalCellInsets = (max(0, safeInsets.left + 16 - 15), max(0, safeInsets.right + 16 - 15))
         }
         else
         {
@@ -174,11 +169,23 @@ class SettingsViewController: UITableViewController
                 cell.additionalHorizontalInsets = additionalCellInsets
             }
         }
+        
+        // Shift the cell/header content by the same amount as the pills.
+        let margins = NSDirectionalEdgeInsets(top: defaultTableMargins.top,
+                                             leading: defaultTableMargins.leading + additionalCellInsets.leading,
+                                             bottom: defaultTableMargins.bottom,
+                                             trailing: defaultTableMargins.trailing + additionalCellInsets.trailing)
+        if self.tableView.directionalLayoutMargins != margins
+        {
+            self.tableView.directionalLayoutMargins = margins
+        }
     }
     
     override func viewDidLoad()
     {
         super.viewDidLoad()
+        
+        self.defaultTableMargins = self.tableView.directionalLayoutMargins
         
         let nib = UINib(nibName: "SettingsHeaderFooterView", bundle: nil)
         self.prototypeHeaderFooterView = nib.instantiate(withOwner: nil, options: nil)[0] as? SettingsHeaderFooterView
