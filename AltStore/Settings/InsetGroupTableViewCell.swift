@@ -33,8 +33,24 @@ class InsetGroupTableViewCell: UITableViewCell
     
     @IBInspectable var isSelectable: Bool = false
     
+    /// Extra horizontal inset applied on top of the default 15pt margins, e.g. to keep the rounded
+    /// background inside the safe area on the folded Duo cover or within a capped column when wide.
+    /// Only the pill and separator are affected; use `UITableView.directionalLayoutMargins` to move content.
+    var additionalHorizontalInsets: (leading: CGFloat, trailing: CGFloat) = (0, 0) {
+        didSet {
+            guard oldValue.leading != self.additionalHorizontalInsets.leading ||
+                  oldValue.trailing != self.additionalHorizontalInsets.trailing else { return }
+            self.updateHorizontalInsets()
+        }
+    }
+    
     private let separatorView = UIView()
     private let insetView = UIView()
+    
+    private var insetViewLeadingConstraint: NSLayoutConstraint!
+    private var insetViewTrailingConstraint: NSLayoutConstraint!
+    private var separatorViewLeadingConstraint: NSLayoutConstraint!
+    private var separatorViewTrailingConstraint: NSLayoutConstraint!
     
     override func awakeFromNib()
     {
@@ -53,11 +69,19 @@ class InsetGroupTableViewCell: UITableViewCell
         self.insetView.backgroundColor = self.backgroundColor
         self.backgroundColor = nil
         
-        self.addSubview(self.insetView, pinningEdgesWith: UIEdgeInsets(top: 0, left: 15, bottom: 0, right: 15))
+        self.insetView.translatesAutoresizingMaskIntoConstraints = false
+        self.addSubview(self.insetView)
         self.sendSubviewToBack(self.insetView)
         
-        NSLayoutConstraint.activate([self.separatorView.leadingAnchor.constraint(equalTo: self.leadingAnchor, constant: 30),
-                                     self.separatorView.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -30),
+        self.insetViewLeadingConstraint = self.insetView.leadingAnchor.constraint(equalTo: self.leadingAnchor, constant: 15)
+        self.insetViewTrailingConstraint = self.insetView.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -15)
+        self.separatorViewLeadingConstraint = self.separatorView.leadingAnchor.constraint(equalTo: self.leadingAnchor, constant: 30)
+        self.separatorViewTrailingConstraint = self.separatorView.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -30)
+        
+        NSLayoutConstraint.activate([self.insetViewLeadingConstraint, self.insetViewTrailingConstraint,
+                                     self.insetView.topAnchor.constraint(equalTo: self.topAnchor),
+                                     self.insetView.bottomAnchor.constraint(equalTo: self.bottomAnchor),
+                                     self.separatorViewLeadingConstraint, self.separatorViewTrailingConstraint,
                                      self.separatorView.bottomAnchor.constraint(equalTo: self.bottomAnchor),
                                      self.separatorView.heightAnchor.constraint(equalToConstant: 1)])
         
@@ -109,6 +133,17 @@ class InsetGroupTableViewCell: UITableViewCell
 
 private extension InsetGroupTableViewCell
 {
+    func updateHorizontalInsets()
+    {
+        let leading = 15 + self.additionalHorizontalInsets.leading
+        let trailing = 15 + self.additionalHorizontalInsets.trailing
+        
+        self.insetViewLeadingConstraint.constant = leading
+        self.insetViewTrailingConstraint.constant = -trailing
+        self.separatorViewLeadingConstraint.constant = leading + 15
+        self.separatorViewTrailingConstraint.constant = -(trailing + 15)
+    }
+    
     func update()
     {
         switch self.style

@@ -126,29 +126,53 @@ class SettingsViewController: UITableViewController
         NotificationCenter.default.addObserver(self, selector: #selector(SettingsViewController.openErrorLog(_:)), name: ToastView.openErrorLogNotification, object: nil)
     }
     
+    private var additionalCellInsets: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+    
     override func viewWillLayoutSubviews()
     {
         super.viewWillLayoutSubviews()
         
         // Cap table width when wide (e.g. unfolded iPhone Duo) so rows don't stretch edge-to-edge
-        // or slide under the side tab pill. Inset-grouped sections are laid out within the safe
-        // area, so shrink it symmetrically via additionalSafeAreaInsets (contentInset and
-        // directional margins only shift cell content, leaving the pills full-bleed).
-        let sideInset: CGFloat
-        if self.view.isWideLayout
-        {
-            let safeWidth = self.view.bounds.width - self.view.safeAreaInsets.left - self.view.safeAreaInsets.right
-            sideInset = max(0, (safeWidth - 640) / 2)
-        }
-        else
-        {
-            sideInset = 0
-        }
+        // or slide under the side tab pill. additionalSafeAreaInsets moves the cell content, while
+        // the custom row pills (InsetGroupTableViewCell) get matching offsets of their own.
+        // safeAreaInsets already includes additionalSafeAreaInsets, so subtract them back out to
+        // avoid the cap feeding back into itself.
+        let systemLeftInset = max(0, self.view.safeAreaInsets.left - self.additionalSafeAreaInsets.left)
+        let systemRightInset = max(0, self.view.safeAreaInsets.right - self.additionalSafeAreaInsets.right)
+        let safeWidth = self.view.bounds.width - systemLeftInset - systemRightInset
+        
+        let sideInset = self.view.isWideLayout ? max(0, (safeWidth - 640) / 2) : 0
         
         if self.additionalSafeAreaInsets.left != sideInset || self.additionalSafeAreaInsets.right != sideInset
         {
             self.additionalSafeAreaInsets.left = sideInset
             self.additionalSafeAreaInsets.right = sideInset
+        }
+        
+        let additionalCellInsets: (leading: CGFloat, trailing: CGFloat)
+        if self.view.isWideLayout
+        {
+            additionalCellInsets = (max(0, systemLeftInset + sideInset - 15), max(0, systemRightInset + sideInset - 15))
+        }
+        else if systemLeftInset != systemRightInset
+        {
+            // Folded Duo cover (or any asymmetric side-bar layout): keep the pills 16pt inside the
+            // safe area on both sides, matching the News/My Apps cards.
+            additionalCellInsets = (max(0, systemLeftInset + 16 - 15), max(0, systemRightInset + 16 - 15))
+        }
+        else
+        {
+            additionalCellInsets = (0, 0)
+        }
+        
+        if self.additionalCellInsets.leading != additionalCellInsets.leading || self.additionalCellInsets.trailing != additionalCellInsets.trailing
+        {
+            self.additionalCellInsets = additionalCellInsets
+            
+            for case let cell as InsetGroupTableViewCell in self.tableView.visibleCells
+            {
+                cell.additionalHorizontalInsets = additionalCellInsets
+            }
         }
     }
     
@@ -921,6 +945,11 @@ extension SettingsViewController
             }
             
         default: break
+        }
+        
+        if let insetCell = cell as? InsetGroupTableViewCell
+        {
+            insetCell.additionalHorizontalInsets = self.additionalCellInsets
         }
         
         return cell
