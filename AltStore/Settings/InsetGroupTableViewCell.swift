@@ -35,7 +35,7 @@ class InsetGroupTableViewCell: UITableViewCell
     
     /// Extra horizontal inset applied on top of the default 15pt margins, e.g. to keep the rounded
     /// background inside the safe area on the folded Duo cover or within a capped column when wide.
-    /// The pill, separator and leading content move together.
+    /// Only the pill and separator move; the cell content keeps its normal margins.
     var additionalHorizontalInsets: (leading: CGFloat, trailing: CGFloat) = (0, 0) {
         didSet {
             guard oldValue.leading != self.additionalHorizontalInsets.leading ||
@@ -47,7 +47,6 @@ class InsetGroupTableViewCell: UITableViewCell
     private let separatorView = UIView()
     private let insetView = UIView()
     
-    private var defaultContentViewMargins: NSDirectionalEdgeInsets = .zero
     private var insetViewLeadingConstraint: NSLayoutConstraint!
     private var insetViewTrailingConstraint: NSLayoutConstraint!
     private var separatorViewLeadingConstraint: NSLayoutConstraint!
@@ -58,7 +57,6 @@ class InsetGroupTableViewCell: UITableViewCell
         super.awakeFromNib()
         
         self.selectionStyle = .none
-        self.defaultContentViewMargins = self.contentView.directionalLayoutMargins
         
         self.separatorView.translatesAutoresizingMaskIntoConstraints = false
         self.separatorView.backgroundColor = UIColor.white.withAlphaComponent(0.25)
@@ -144,12 +142,6 @@ private extension InsetGroupTableViewCell
         self.insetViewTrailingConstraint.constant = -trailing
         self.separatorViewLeadingConstraint.constant = leading + 15
         self.separatorViewTrailingConstraint.constant = -(trailing + 15)
-        
-        // Keep the leading content (labels) aligned inside the pill. The cell preserves the
-        // superview's margins, so this only takes effect when it exceeds them.
-        var margins = self.defaultContentViewMargins
-        margins.leading += self.additionalHorizontalInsets.leading
-        self.contentView.directionalLayoutMargins = margins
     }
     
     func update()
