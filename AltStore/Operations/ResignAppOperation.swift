@@ -49,7 +49,7 @@ class ResignAppOperation: ResultOperation<ALTApplication>, @unchecked Sendable
         let prepareAppProgress = Progress.discreteProgress(totalUnitCount: 2)
         self.progress.addChild(prepareAppProgress, withPendingUnitCount: 3)
         
-        let prepareAppBundleProgress = self.prepareAppBundle(for: app, profiles: profiles) { (result) in
+        let prepareAppBundleProgress = self.prepareAppBundle(for: app, profiles: profiles, certificate: certificate) { (result) in
             guard let appBundleURL = self.process(result) else { return }
             
             // Resign app bundle
@@ -100,7 +100,7 @@ class ResignAppOperation: ResultOperation<ALTApplication>, @unchecked Sendable
 
 private extension ResignAppOperation
 {
-    func prepareAppBundle(for app: ALTApplication, profiles: [String: ALTProvisioningProfile], completionHandler: @escaping (Result<URL, Error>) -> Void) -> Progress
+    func prepareAppBundle(for app: ALTApplication, profiles: [String: ALTProvisioningProfile], certificate: ALTCertificate, completionHandler: @escaping (Result<URL, Error>) -> Void) -> Progress
     {
         let progress = Progress.discreteProgress(totalUnitCount: 1)
         
@@ -187,19 +187,16 @@ private extension ResignAppOperation
                     additionalValues[Bundle.Info.deviceID] = udid
                     additionalValues[Bundle.Info.serverID] = UserDefaults.standard.preferredServerID
                     
-                    if
-                        let data = Keychain.shared.signingCertificate,
-                        let signingCertificate = ALTCertificate(p12Data: data, password: nil),
-                        let encryptingPassword = Keychain.shared.signingCertificatePassword
+                    additionalValues[Bundle.Info.certificateID] = certificate.serialNumber
+                    if let password = certificate.machineIdentifier
                     {
-                        additionalValues[Bundle.Info.certificateID] = signingCertificate.serialNumber
-                        
-                        let encryptedData = signingCertificate.encryptedP12Data(withPassword: encryptingPassword)
-                        try encryptedData?.write(to: appBundle.certificateURL, options: .atomic)
+                        guard let data = certificate.encryptedP12Data(withPassword: password), !data.isEmpty else { throw AuthenticationError(.missingPrivateKey) }
+                        try data.write(to: appBundle.certificateURL, options: .atomic)
                     }
-                    else
+                    else if infoDictionary[Bundle.Info.certificateID] as? String != certificate.serialNumber,
+                            FileManager.default.fileExists(atPath: appBundle.certificateURL.path)
                     {
-                        // The embedded certificate + certificate identifier are already in app bundle, no need to update them.
+                        try FileManager.default.removeItem(at: appBundle.certificateURL)
                     }
                 }
                 else if infoDictionary.keys.contains(Bundle.Info.deviceID), let udid = UserDefaults.shared.deviceID

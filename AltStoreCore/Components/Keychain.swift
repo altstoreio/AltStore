@@ -52,23 +52,28 @@ public class Keychain
     fileprivate let keychain = KeychainAccess.Keychain(service: "com.rileytestut.AltStore").accessibility(.afterFirstUnlock).synchronizable(true)
     fileprivate let localKeychain = KeychainAccess.Keychain(service: "com.rileytestut.AltStore.Local").accessibility(.afterFirstUnlock).synchronizable(false)
     
-    @KeychainItem(key: "appleIDEmailAddress")
-    public var appleIDEmailAddress: String?
+    private let accountPasswords = KeychainAccess.Keychain(service: "com.rileytestut.AltStore.AccountPasswords").accessibility(.afterFirstUnlock).synchronizable(false)
     
-    @KeychainItem(key: "appleIDPassword")
-    public var appleIDPassword: String?
-    
-    @KeychainItem(key: "signingCertificatePrivateKey")
-    public var signingCertificatePrivateKey: Data?
-    
-    @KeychainItem(key: "signingCertificateSerialNumber")
-    public var signingCertificateSerialNumber: String?
-    
-    @KeychainItem(key: "signingCertificate")
-    public var signingCertificate: Data?
-    
-    @KeychainItem(key: "signingCertificatePassword")
-    public var signingCertificatePassword: String?
+    // Older releases stored a single signing identity for every team.
+    public var legacySigningCertificatePrivateKey: Data? { try? self.keychain.getData("signingCertificatePrivateKey") }
+    public var legacySigningCertificateSerialNumber: String? { try? self.keychain.getString("signingCertificateSerialNumber") }
+
+    public var legacySigningCertificate: ALTCertificate? {
+        guard let data = try? self.keychain.getData("signingCertificate"), !data.isEmpty else { return nil }
+        return ALTCertificate(p12Data: data, password: nil)
+    }
+
+    public func signingCertificate(for teamIdentifier: String) -> ALTCertificate?
+    {
+        guard let data = try? self.keychain.getData("signingCertificate.\(teamIdentifier)"), !data.isEmpty else { return nil }
+        return ALTCertificate(p12Data: data, password: nil)
+    }
+
+    public func storeSigningCertificate(_ certificate: ALTCertificate, for teamIdentifier: String)
+    {
+        guard let data = certificate.p12Data(), !data.isEmpty else { return }
+        self.keychain[data: "signingCertificate.\(teamIdentifier)"] = data
+    }
     
     @KeychainItem(key: "patreonAccessToken")
     public var patreonAccessToken: String?
@@ -97,12 +102,35 @@ public class Keychain
     private init()
     {
     }
+
+    public func appleIDPassword(forAccountID accountID: String, appleID: String) -> String?
+    {
+        if let password = try? self.accountPasswords.getString(accountID)
+        {
+            return password
+        }
+
+        return Self.legacyAppleIDPassword(for: appleID) { try? self.keychain.getString($0) }
+    }
+
+    // Older versions synced a single login. Only read its password for the account
+    // already selected on this device. Authentication also verifies the account ID.
+    static func legacyAppleIDPassword(for appleID: String, lookup: (String) -> String?) -> String?
+    {
+        guard let previousAppleID = lookup("appleIDEmailAddress"),
+              previousAppleID.caseInsensitiveCompare(appleID) == .orderedSame else { return nil }
+
+        return lookup("appleIDPassword")
+    }
+
+    public func setAppleIDPassword(_ password: String?, forAccountID accountID: String)
+    {
+        self.accountPasswords[accountID] = password
+    }
     
     public func reset()
     {
-        self.appleIDEmailAddress = nil
-        self.appleIDPassword = nil
-        self.signingCertificatePrivateKey = nil
-        self.signingCertificateSerialNumber = nil
+        // Sign-out and first launch must not clear another device's credentials.
+        try? self.accountPasswords.removeAll()
     }
 }

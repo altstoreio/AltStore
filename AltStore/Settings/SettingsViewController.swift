@@ -594,7 +594,25 @@ private extension SettingsViewController
     
     func _exportSigningCertificate() async throws -> (Data, String)
     {
-        guard let data = Keychain.shared.signingCertificate else { throw AuthenticationError(.noCertificate) }
+        guard let team = DatabaseManager.shared.activeTeam() else { throw OperationError.notAuthenticated }
+
+        let signingCertificate: ALTCertificate
+        if let cached = Keychain.shared.signingCertificate(for: team.identifier)
+        {
+            signingCertificate = cached
+        }
+        else if let profile = ALTApplication(fileURL: Bundle.main.bundleURL)?.provisioningProfile,
+                profile.teamIdentifier == team.identifier,
+                let legacy = Keychain.shared.legacySigningCertificate,
+                profile.certificates.contains(where: { $0.serialNumber == legacy.serialNumber })
+        {
+            // Classic's embedded provisioning profile can identify the team's legacy certificate before the first refresh.
+            signingCertificate = legacy
+        }
+        else
+        {
+            throw (AuthenticationError(.noCertificate) as NSError).withLocalizedFailure(NSLocalizedString("Refresh an app for this team before exporting its signing certificate.", comment: ""))
+        }
         
         let password = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
             let alertController = UIAlertController(title: NSLocalizedString("Export Signing Certificate", comment: ""), message: NSLocalizedString("Please create a password to secure your signing certificate.", comment: ""), preferredStyle: .alert)
@@ -617,9 +635,7 @@ private extension SettingsViewController
             self.present(alertController, animated: true)
         }
         
-        guard
-            let signingCertificate = ALTCertificate(p12Data: data, password: nil),
-            let encryptedData = signingCertificate.encryptedP12Data(withPassword: password)
+        guard let encryptedData = signingCertificate.encryptedP12Data(withPassword: password), !encryptedData.isEmpty
         else { throw OperationError(.unknown(failureReason: NSLocalizedString("The certificate is invalid.", comment: ""))) }
         
         return (encryptedData, password)
