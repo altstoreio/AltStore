@@ -422,8 +422,6 @@ private extension SettingsViewController
         settingsHeaderFooterView.button.isHidden = true
         settingsHeaderFooterView.button.removeTarget(nil, action: nil, for: .allEvents)
         
-        settingsHeaderFooterView.bottomMargin = isHeader ? 0 : 8
-        
         switch section
         {
         case .signIn:
@@ -537,6 +535,31 @@ private extension SettingsViewController
             }
         case .debug:
             settingsHeaderFooterView.primaryLabel.text = NSLocalizedString("DEBUG", comment: "")
+        }
+        
+        // Vertical margins (top, bottom). Every header is 37pt tall, as in the classic layout:
+        // a header with a button keeps the classic 8/0 around its 29pt button/label frame, while
+        // a button-less header's 17pt label needs 14/6 to put its glyphs where the classic 29pt
+        // frame put them (10pt above the pill, 17.3pt below the header's top edge; see the
+        // topMargin documentation in SettingsHeaderFooterView). Footers keep the classic 8/8.
+        // This depends on whether the switch above left the button visible, so it runs after it:
+        // a header with a SIGN OUT / LEARN MORE button therefore keeps its already-correct gaps,
+        // and every plain header gets the same gaps. Setting absolute constants is idempotent
+        // across reuse, measurement and tab round trips.
+        if isHeader && !settingsHeaderFooterView.button.isHidden
+        {
+            settingsHeaderFooterView.topMargin = 8
+            settingsHeaderFooterView.bottomMargin = 0
+        }
+        else if isHeader
+        {
+            settingsHeaderFooterView.topMargin = 14
+            settingsHeaderFooterView.bottomMargin = 6
+        }
+        else
+        {
+            settingsHeaderFooterView.topMargin = 8
+            settingsHeaderFooterView.bottomMargin = 8
         }
         
         settingsHeaderFooterView.updateContentLayout()

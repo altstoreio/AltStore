@@ -19,13 +19,35 @@ class SettingsHeaderFooterView: UITableViewHeaderFooterView
     @IBOutlet private var stackView: UIStackView!
     
     /// Distance from the bottom of the visible label/button to the bottom of the content view.
-    /// SettingsViewController sets this to 0 for headers and 8 for footers, matching the classic
-    /// layoutMargins.bottom behaviour.
+    /// SettingsViewController sets this per role (see prepare(_:for:isHeader:)): 6 for a header
+    /// without a button, 0 for a header with a button, and 8 for a footer. The header values
+    /// reproduce the classic layout's glyph-to-pill gap (see topMargin below).
     var bottomMargin: CGFloat = 0 {
         didSet {
             self.primaryBottomConstraint?.constant = -self.bottomMargin
             self.buttonBottomConstraint?.constant = -self.bottomMargin
             self.secondaryBottomConstraint?.constant = -self.bottomMargin
+        }
+    }
+    
+    /// Distance from the top of the content view to the visible label/button. SettingsViewController
+    /// sets this per role (see prepare(_:for:isHeader:)): 14 for a header without a button, and 8
+    /// for a header with a button and for footers.
+    ///
+    /// Why 14/6 for button-less headers: in the classic layout the title label sat in a 29pt-tall
+    /// stack frame (8pt top margin + 0pt bottom margin = a 37pt header), so its glyphs were centred
+    /// with ~9-10pt of padding above and below them -- measured on iPhone 17, header glyphs sat
+    /// 10.0pt above the pill and 17.3pt below the header's top edge. The direct constraints here give
+    /// a button-less label only its 17pt intrinsic height (~3-4pt of glyph padding), so with the old
+    /// 8/0 insets the glyphs nearly touched the pill (4.0pt). 14pt top + 6pt bottom restores the
+    /// classic glyph positions (17.3pt / 10.0pt) and the classic 37pt header height (14 + 17 + 6).
+    /// A header with a button needs no correction: the 29pt button already stretches the label to
+    /// the classic 29pt frame, so its classic 8/0 insets (37pt total) are kept unchanged.
+    var topMargin: CGFloat = 8 {
+        didSet {
+            self.primaryTopConstraint?.constant = self.topMargin
+            self.buttonTopConstraint?.constant = self.topMargin
+            self.secondaryTopToContentConstraint?.constant = self.topMargin
         }
     }
     
@@ -48,6 +70,8 @@ class SettingsHeaderFooterView: UITableViewHeaderFooterView
     private var buttonTrailingConstraint: NSLayoutConstraint!
     private var secondaryLeadingConstraint: NSLayoutConstraint!
     private var secondaryTrailingConstraint: NSLayoutConstraint!
+    private var primaryTopConstraint: NSLayoutConstraint!
+    private var buttonTopConstraint: NSLayoutConstraint!
     private var primaryBottomConstraint: NSLayoutConstraint!
     private var buttonBottomConstraint: NSLayoutConstraint!
     private var secondaryBottomConstraint: NSLayoutConstraint!
@@ -67,8 +91,9 @@ class SettingsHeaderFooterView: UITableViewHeaderFooterView
         // Instead, take the labels and button out of the nib's stack views and constrain them
         // directly to the content view: horizontally to its safe area guide (30pt insets,
         // exactly the classic margins on a normal iPhone, and inside the side tab bar on the
-        // Duo cover), vertically to the content view's top/bottom edges (8pt top, `bottomMargin`
-        // above). No layoutMarginsGuide, no preservesSuperviewLayoutMargins, no stack sizing
+        // Duo cover), vertically to the content view's top/bottom edges (`topMargin` above the
+        // visible label/button, `bottomMargin` below it; SettingsViewController sets both per
+        // role in prepare(...)). No layoutMarginsGuide, no preservesSuperviewLayoutMargins, no stack sizing
         // at nib geometry, so the layout is identical — and stable — at any width and on reuse.
         let contentView = self.contentView
         contentView.layoutMargins = .zero
@@ -91,7 +116,8 @@ class SettingsHeaderFooterView: UITableViewHeaderFooterView
         // Title label: leading edge and top, never past the trailing safe-area inset or the button.
         self.primaryLeadingConstraint = self.primaryLabel.leadingAnchor.constraint(equalTo: safeAreaGuide.leadingAnchor, constant: 30)
         self.primaryLeadingConstraint.isActive = true
-        self.primaryLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8).isActive = true
+        self.primaryTopConstraint = self.primaryLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: self.topMargin)
+        self.primaryTopConstraint.isActive = true
         self.primaryTrailingSafeConstraint = self.primaryLabel.trailingAnchor.constraint(lessThanOrEqualTo: safeAreaGuide.trailingAnchor, constant: -30)
         self.primaryTrailingSafeConstraint.isActive = true
         self.primaryTrailingButtonConstraint = self.primaryLabel.trailingAnchor.constraint(lessThanOrEqualTo: self.button.leadingAnchor, constant: -8)
@@ -102,7 +128,8 @@ class SettingsHeaderFooterView: UITableViewHeaderFooterView
         // for these same-size fonts).
         self.buttonTrailingConstraint = self.button.trailingAnchor.constraint(equalTo: safeAreaGuide.trailingAnchor, constant: -30)
         self.buttonTrailingConstraint.isActive = true
-        self.button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8).isActive = true
+        self.buttonTopConstraint = self.button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: self.topMargin)
+        self.buttonTopConstraint.isActive = true
         self.button.firstBaselineAnchor.constraint(equalTo: self.primaryLabel.firstBaselineAnchor).isActive = true
         
         // Detail label: full width inside the safe area, below the title when the title is
@@ -112,7 +139,7 @@ class SettingsHeaderFooterView: UITableViewHeaderFooterView
         self.secondaryTrailingConstraint = self.secondaryLabel.trailingAnchor.constraint(equalTo: safeAreaGuide.trailingAnchor, constant: -30)
         self.secondaryTrailingConstraint.isActive = true
         self.secondaryTopToPrimaryConstraint = self.secondaryLabel.topAnchor.constraint(equalTo: self.primaryLabel.bottomAnchor)
-        self.secondaryTopToContentConstraint = self.secondaryLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8)
+        self.secondaryTopToContentConstraint = self.secondaryLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: self.topMargin)
         
         // Bottom edges: whichever of title/button/detail is visible determines the height.
         self.primaryBottomConstraint = self.primaryLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -self.bottomMargin)
