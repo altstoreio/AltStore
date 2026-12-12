@@ -75,6 +75,24 @@ class BrowseViewController: UICollectionViewController, PeekPopPreviewing
     
     @IBOutlet private var sourcesBarButtonItem: UIBarButtonItem!
     
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator)
+    {
+        super.viewWillTransition(to: size, with: coordinator)
+        
+        // Item sizes depend on width (capped when wide), so cached sizes are stale after a resize.
+        self.cachedItemSizes.removeAll()
+    }
+    
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?)
+    {
+        super.traitCollectionDidChange(previousTraitCollection)
+        
+        if self.traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass
+        {
+            self.cachedItemSizes.removeAll()
+        }
+    }
+    
     override func viewDidLoad()
     {
         super.viewDidLoad()
@@ -625,7 +643,10 @@ extension BrowseViewController: UICollectionViewDelegateFlowLayout
         
         let insets = (self.view.layoutMargins.left + self.view.layoutMargins.right)
 
-        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: collectionView.bounds.width - insets)
+        // Cap item width when wide (e.g. unfolded iPhone Duo) instead of stretching cells edge-to-edge.
+        let contentWidth = collectionView.bounds.width - collectionView.adjustedContentInset.left - collectionView.adjustedContentInset.right
+        let itemWidth = self.view.isWideLayout ? min(contentWidth, 640) : collectionView.bounds.width - insets
+        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: itemWidth)
         widthConstraint.isActive = true
         defer { widthConstraint.isActive = false }
 
@@ -636,6 +657,20 @@ extension BrowseViewController: UICollectionViewDelegateFlowLayout
         let itemSize = self.prototypeCell.contentView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         self.cachedItemSizes[itemID] = itemSize
         return itemSize
+    }
+    
+    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, insetForSectionAt section: Int) -> UIEdgeInsets
+    {
+        let existing = (collectionViewLayout as! UICollectionViewFlowLayout).sectionInset
+        
+        guard self.view.isWideLayout else { return existing }
+        
+        // Center capped items in the content area (see sizeForItemAt).
+        let contentWidth = collectionView.bounds.width - collectionView.adjustedContentInset.left - collectionView.adjustedContentInset.right
+        let itemWidth = min(contentWidth, 640)
+        let sideInset = existing.left + max(0, (contentWidth - itemWidth) / 2)
+        
+        return UIEdgeInsets(top: existing.top, left: sideInset, bottom: existing.bottom, right: sideInset)
     }
     
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath)

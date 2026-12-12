@@ -16,6 +16,8 @@ class AuthenticationViewController: UIViewController
     var completionHandler: (((ALTAccount, ALTAppleAPISession, String)?) -> Void)?
     
     private weak var toastView: ToastView?
+    private var defaultContentSpacing: CGFloat = 0
+    private var defaultContentMargins: UIEdgeInsets = .zero
     
     @IBOutlet private var appleIDTextField: UITextField!
     @IBOutlet private var passwordTextField: UITextField!
@@ -40,15 +42,39 @@ class AuthenticationViewController: UIViewController
             view.layer.cornerRadius = 16
         }
 
-        if UIScreen.main.isExtraCompactHeight
-        {
-            self.contentStackView.spacing = 20
-        }
+        self.defaultContentSpacing = self.contentStackView.spacing
+        self.defaultContentMargins = self.contentStackView.layoutMargins
         
         NotificationCenter.default.addObserver(self, selector: #selector(AuthenticationViewController.textFieldDidChangeText(_:)), name: UITextField.textDidChangeNotification, object: self.appleIDTextField)
         NotificationCenter.default.addObserver(self, selector: #selector(AuthenticationViewController.textFieldDidChangeText(_:)), name: UITextField.textDidChangeNotification, object: self.passwordTextField)
         
         self.update()
+    }
+
+    override func viewWillLayoutSubviews()
+    {
+        super.viewWillLayoutSubviews()
+
+        let spacing = self.view.isExtraCompactHeight ? 20 : self.defaultContentSpacing
+        if self.contentStackView.spacing != spacing
+        {
+            self.contentStackView.spacing = spacing
+        }
+        
+        // Cap form width when wide (e.g. unfolded iPhone Duo) to a centered 440pt column.
+        var margins = self.defaultContentMargins
+        if self.view.isWideLayout
+        {
+            let safeWidth = self.view.safeAreaLayoutGuide.layoutFrame.width
+            let sideMargin = max(margins.left, (safeWidth - 440) / 2)
+            margins.left = sideMargin
+            margins.right = sideMargin
+        }
+        
+        if self.contentStackView.layoutMargins != margins
+        {
+            self.contentStackView.layoutMargins = margins
+        }
     }
     
     override func viewDidDisappear(_ animated: Bool)
@@ -152,7 +178,7 @@ extension AuthenticationViewController: UITextFieldDelegate
     
     func textFieldDidBeginEditing(_ textField: UITextField)
     {
-        guard UIScreen.main.isExtraCompactHeight else { return }
+        guard self.view.isExtraCompactHeight else { return }
         
         // Position all the controls within visible frame.
         var contentOffset = self.scrollView.contentOffset
