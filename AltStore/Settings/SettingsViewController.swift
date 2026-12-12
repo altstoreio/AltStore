@@ -343,7 +343,7 @@ private extension SettingsViewController
         settingsHeaderFooterView.button.isHidden = true
         settingsHeaderFooterView.button.removeTarget(nil, action: nil, for: .allEvents)
         
-        settingsHeaderFooterView.layoutMargins.bottom = isHeader ? 0 : 8
+        settingsHeaderFooterView.bottomMargin = isHeader ? 0 : 8
         
         switch section
         {
@@ -459,11 +459,24 @@ private extension SettingsViewController
         case .debug:
             settingsHeaderFooterView.primaryLabel.text = NSLocalizedString("DEBUG", comment: "")
         }
+        
+        settingsHeaderFooterView.updateContentLayout()
     }
     
     func preferredHeight(for settingsHeaderFooterView: SettingsHeaderFooterView, in section: Section, isHeader: Bool) -> CGFloat
     {
-        let prototypeWidth = self.view.isWideLayout ? min(tableView.bounds.width, 640) : tableView.bounds.width
+        let wideCappedWidth = self.view.isWideLayout ? min(tableView.bounds.width, 640) : tableView.bounds.width
+        
+        // The header/footer labels are inset 30pt from the safe-area edges, so measure at the
+        // safe width when it is narrower than the table (e.g. the folded Duo cover, where the
+        // side tab bar insets the safe area). Measuring at the full table width there sized
+        // footers a line short and truncated their text. The prototype is not in a window, so
+        // its own safe area is zero and constraining its content width to the safe width
+        // reproduces the rendered label width. On a normal iPhone the safe width equals the
+        // table width, so measured heights are unchanged from classic.
+        let safeWidth = tableView.bounds.width - tableView.safeAreaInsets.left - tableView.safeAreaInsets.right
+        let prototypeWidth = safeWidth > 0 ? min(wideCappedWidth, safeWidth) : wideCappedWidth
+        
         let widthConstraint = settingsHeaderFooterView.contentView.widthAnchor.constraint(equalToConstant: prototypeWidth)
         NSLayoutConstraint.activate([widthConstraint])
         defer { NSLayoutConstraint.deactivate([widthConstraint]) }
