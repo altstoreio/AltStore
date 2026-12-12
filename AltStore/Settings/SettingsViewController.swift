@@ -128,6 +128,30 @@ class SettingsViewController: UITableViewController
     
     private var additionalCellInsets: (leading: CGFloat, trailing: CGFloat) = (0, 0)
     
+    /// Content insets added to the cells' own 30pt margins: only wide, where they are
+    /// sideInset - 15 on both sides (see viewWillLayoutSubviews) so the cell content lands
+    /// ~15pt inside the capped pill. Always (0, 0) when folded or on iPhone.
+    private var additionalContentInsets: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+    
+    /// Extra inset for section headers/footers beyond their classic 30pt safe-area inset:
+    /// only wide, where it narrows them to the capped column (pill leading + 15pt to pill
+    /// trailing - 15pt). Computed from the live geometry so dequeue/measure always use the
+    /// current layout, even before the next viewWillLayoutSubviews. Always (0, 0) otherwise.
+    private var additionalHeaderFooterInsets: (leading: CGFloat, trailing: CGFloat) {
+        guard self.view.isWideLayout else { return (0, 0) }
+        
+        let safeInsets = self.view.safeAreaInsets
+        let safeWidth = self.view.bounds.width - safeInsets.left - safeInsets.right
+        let sideInset = max(0, (safeWidth - 640) / 2)
+        
+        // The pills are centred in the safe area (leading at safeLeft + sideInset, width 640),
+        // so header/footer text inside the pill needs sideInset - 15 beyond the classic 30pt:
+        // 30 + (sideInset - 15) = safeLeft + sideInset + 15 (pill leading + 15) from the left,
+        // and symmetrically from the right.
+        let inset = sideInset - 15
+        return (inset, inset)
+    }
+    
     override func viewWillLayoutSubviews()
     {
         super.viewWillLayoutSubviews()
@@ -157,13 +181,40 @@ class SettingsViewController: UITableViewController
             additionalCellInsets = (0, 0)
         }
         
+        // Only the wide layout moves cell/header content with the pills. The folded Duo cover
+        // keeps the pill-only inset (its text already sits inside the pills), and the regular
+        // iPhone layout keeps (0, 0) everywhere, so both render exactly as before.
+        //
+        // The cell content addition is sideInset - 15 on both sides, not the pill inset: the
+        // content view preserves its superview's margins, so its effective leading/trailing
+        // margins already include the safe-area inset on each side (84pt on the right from the
+        // side tab bar when unfolded). Adding the full pill inset would double-count that
+        // safe-area inset on the trailing side and leave switches/chevrons ~84pt short of the
+        // pill's trailing edge. With sideInset - 15 the effective margins become
+        // safeLeft + sideInset + 15 and safeRight + sideInset + 15 -- exactly 15pt inside the
+        // pill on both sides.
+        let additionalContentInsets: (leading: CGFloat, trailing: CGFloat) = self.view.isWideLayout ? (sideInset - 15, sideInset - 15) : (0, 0)
+        
         if self.additionalCellInsets.leading != additionalCellInsets.leading || self.additionalCellInsets.trailing != additionalCellInsets.trailing
         {
             self.additionalCellInsets = additionalCellInsets
+            self.additionalContentInsets = additionalContentInsets
             
             for case let cell as InsetGroupTableViewCell in self.tableView.visibleCells
             {
                 cell.additionalHorizontalInsets = additionalCellInsets
+                cell.additionalContentHorizontalInsets = additionalContentInsets
+            }
+            
+            self.applyAdditionalHeaderFooterInsets()
+        }
+        else if self.additionalContentInsets.leading != additionalContentInsets.leading || self.additionalContentInsets.trailing != additionalContentInsets.trailing
+        {
+            self.additionalContentInsets = additionalContentInsets
+            
+            for case let cell as InsetGroupTableViewCell in self.tableView.visibleCells
+            {
+                cell.additionalContentHorizontalInsets = additionalContentInsets
             }
         }
     }
@@ -173,11 +224,15 @@ class SettingsViewController: UITableViewController
         super.viewDidLayoutSubviews()
         
         // Re-apply after the layout settles: a fold can resize the window without reloading the
-        // cells that are already on screen.
+        // cells or headers that are already on screen. Setting the current values again is a
+        // no-op (the cells/views ignore unchanged values), so this cannot loop or accumulate.
         for case let cell as InsetGroupTableViewCell in self.tableView.visibleCells
         {
             cell.additionalHorizontalInsets = self.additionalCellInsets
+            cell.additionalContentHorizontalInsets = self.additionalContentInsets
         }
+        
+        self.applyAdditionalHeaderFooterInsets()
     }
     
     override func viewDidLoad()
@@ -336,8 +391,32 @@ private extension SettingsViewController
         }
     }
     
+    /// Applies the current (wide-only) header/footer insets to the already-visible header and
+    /// footer views, e.g. after a fold/unfold or when returning to this tab. Views that are not
+    /// on screen get the insets when they are dequeued via prepare(...).
+    func applyAdditionalHeaderFooterInsets()
+    {
+        let insets = self.additionalHeaderFooterInsets
+        
+        for section in 0..<self.tableView.numberOfSections
+        {
+            if let headerView = self.tableView.headerView(forSection: section) as? SettingsHeaderFooterView
+            {
+                headerView.additionalHorizontalInsets = insets
+            }
+            if let footerView = self.tableView.footerView(forSection: section) as? SettingsHeaderFooterView
+            {
+                footerView.additionalHorizontalInsets = insets
+            }
+        }
+    }
+    
     func prepare(_ settingsHeaderFooterView: SettingsHeaderFooterView, for section: Section, isHeader: Bool)
     {
+        // Keep the header/footer text inside the capped column when wide (no-op otherwise).
+        // Setting absolute constants is idempotent across reuse, tab round trips and reloads.
+        settingsHeaderFooterView.additionalHorizontalInsets = self.additionalHeaderFooterInsets
+        
         settingsHeaderFooterView.primaryLabel.isHidden = !isHeader
         settingsHeaderFooterView.secondaryLabel.isHidden = isHeader
         settingsHeaderFooterView.button.isHidden = true
@@ -465,8 +544,6 @@ private extension SettingsViewController
     
     func preferredHeight(for settingsHeaderFooterView: SettingsHeaderFooterView, in section: Section, isHeader: Bool) -> CGFloat
     {
-        let wideCappedWidth = self.view.isWideLayout ? min(tableView.bounds.width, 640) : tableView.bounds.width
-        
         // The header/footer labels are inset 30pt from the safe-area edges, so measure at the
         // safe width when it is narrower than the table (e.g. the folded Duo cover, where the
         // side tab bar insets the safe area). Measuring at the full table width there sized
@@ -474,8 +551,16 @@ private extension SettingsViewController
         // its own safe area is zero and constraining its content width to the safe width
         // reproduces the rendered label width. On a normal iPhone the safe width equals the
         // table width, so measured heights are unchanged from classic.
+        //
+        // When wide, prepare(...) also applies the wide header/footer insets to the prototype,
+        // which narrows its labels from the safe width to the rendered 610pt column
+        // (640pt pill minus 15pt on each side): safeWidth - 60 - 2 * (sideInset - 15). Using
+        // the safe width as the prototype width therefore measures at exactly the width the
+        // labels render at, so footers wrap to the right number of lines and section spacing
+        // stays consistent. (Constraining the prototype to 640pt instead would measure
+        // narrower than rendered once the wide insets are applied to it.)
         let safeWidth = tableView.bounds.width - tableView.safeAreaInsets.left - tableView.safeAreaInsets.right
-        let prototypeWidth = safeWidth > 0 ? min(wideCappedWidth, safeWidth) : wideCappedWidth
+        let prototypeWidth = safeWidth > 0 ? safeWidth : tableView.bounds.width
         
         let widthConstraint = settingsHeaderFooterView.contentView.widthAnchor.constraint(equalToConstant: prototypeWidth)
         NSLayoutConstraint.activate([widthConstraint])
@@ -967,6 +1052,7 @@ extension SettingsViewController
         if let insetCell = cell as? InsetGroupTableViewCell
         {
             insetCell.additionalHorizontalInsets = self.additionalCellInsets
+            insetCell.additionalContentHorizontalInsets = self.additionalContentInsets
         }
         
         return cell
