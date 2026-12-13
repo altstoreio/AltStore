@@ -48,13 +48,12 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
 {
     let context: OperationContext
 
-    // Public anisette servers report a stale client info (<MacBookPro13,3> <Mac OS X;10.12.6;16G29>),
-    // which Apple treats as too old for trusted-device 2FA, misrouting sign-in to SMS (HTTP 403 on
-    // in-app refresh/sign-in; see #1844/#1849/#1889 and #1772). Unlike AltServer (#1864), AltStore
-    // has no local Mac to derive a client info from, so pin a coherent current-Mac triple instead —
-    // the iOS counterpart to #1853, with "Mac OS X" (not "macOS") per #1875, since GrandSlam rejects
-    // the latter with HTTP 503.
-    fileprivate static let clientInfoOverride: (clientInfo: String, userAgent: String)? = ("<Mac16,8> <Mac OS X;27.3;26C5056a> <com.apple.AuthKit/1 (com.apple.akd/1.0)>", "akd/1.0 CFNetwork/3896.300.71.1.4 Darwin/27.3.0")
+    // Public anisette servers report a stale client info (<MacBookPro13,3> <Mac OS X;10.12.6;16G29>). GrandSlam
+    // answers its 10.12.6 OS with an SMS 2FA path that 403s (#1844/#1849/#1889, #1772), and answers an unrelated
+    // current-Mac model with -22410 (#1904) because the model no longer matches the anisette device. Keep the
+    // source's own model and user agent and report only a current OS, as SideStore#1745 does. "Mac OS X", not
+    // "macOS", since GrandSlam rejects the latter with HTTP 503 (#1875).
+    fileprivate static let clientInfoOS = "26.6;25F84"
 
     // Set to Apple's X-Apple-I-MD-DATA to resynchronize the existing anisette data instead of fetching it normally.
     var resynchronizationData: String?
@@ -109,6 +108,7 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                 }
                 else if let server = self.context.server
                 {
+                    ALTAppleAPI.shared.authenticationUserAgent = nil
                     anisetteData = try await self.fetchAnisetteData(fromAltServer: server)
                 }
                 else
@@ -134,14 +134,9 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                     anisetteData.deviceDescription = sanitizedDescription
                 }
 
-                if let clientInfoOverride = FetchAnisetteDataOperation.clientInfoOverride
-                {
-                    // GrandSlam rejects stale client info (see clientInfoOverride above). Rewrite the
-                    // description for every anisette source (including AltServer, whose internal client
-                    // info may still be the server's stale string) and send the matching user agent.
-                    anisetteData.deviceDescription = clientInfoOverride.clientInfo
-                    ALTAppleAPI.shared.authenticationUserAgent = clientInfoOverride.userAgent
-                }
+                // Rewrite the description for every anisette source, including AltServer, whose client info may
+                // still carry the server's stale OS.
+                anisetteData.deviceDescription = anisetteData.deviceDescription.replacingOccurrences(of: #"<(?:Mac OS X|macOS);[^>]*>"#, with: "<Mac OS X;\(FetchAnisetteDataOperation.clientInfoOS)>", options: .regularExpression)
 
                 self.finish(.success(anisetteData))
             }
@@ -262,15 +257,8 @@ private extension FetchAnisetteDataOperation
         let decoder = Foundation.JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         
-        let response: Response
-        if let clientInfoOverride = FetchAnisetteDataOperation.clientInfoOverride
-        {
-            response = Response(clientInfo: clientInfoOverride.clientInfo, userAgent: clientInfoOverride.userAgent)
-        }
-        else
-        {
-            response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
-        }
+        let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
+        ALTAppleAPI.shared.authenticationUserAgent = response.userAgent
         
         // 2. Provision against this server unless we have a cached anisette identifier + adi.pb with the same client info.
         // A cached adi.pb from a different anisette implementation is no longer accepted, so discard it when the client info changes.
