@@ -48,6 +48,13 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
 {
     let context: OperationContext
 
+    // Public anisette servers report a stale client info (<MacBookPro13,3> <Mac OS X;10.12.6;16G29>). GrandSlam
+    // answers its 10.12.6 OS with an SMS 2FA path that 403s (#1844/#1849/#1889, #1772), and answers an unrelated
+    // current-Mac model with -22410 (#1904) because the model no longer matches the anisette device. Keep the
+    // source's own model and user agent and report only a current OS, as SideStore#1745 does. "Mac OS X", not
+    // "macOS", since GrandSlam rejects the latter with HTTP 503 (#1875).
+    fileprivate static let clientInfoOS = "26.6;25F84"
+
     // Set to Apple's X-Apple-I-MD-DATA to resynchronize the existing anisette data instead of fetching it normally.
     var resynchronizationData: String?
 
@@ -101,6 +108,7 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                 }
                 else if let server = self.context.server
                 {
+                    ALTAppleAPI.shared.authenticationUserAgent = nil
                     anisetteData = try await self.fetchAnisetteData(fromAltServer: server)
                 }
                 else
@@ -125,6 +133,10 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                     let sanitizedDescription = anisetteData.deviceDescription.replacing(regex, with: "com.apple.akd/1.0")
                     anisetteData.deviceDescription = sanitizedDescription
                 }
+
+                // Rewrite the description for every anisette source, including AltServer, whose client info may
+                // still carry the server's stale OS.
+                anisetteData.deviceDescription = anisetteData.deviceDescription.replacingOccurrences(of: #"<(?:Mac OS X|macOS);[^>]*>"#, with: "<Mac OS X;\(FetchAnisetteDataOperation.clientInfoOS)>", options: .regularExpression)
 
                 self.finish(.success(anisetteData))
             }
@@ -246,6 +258,7 @@ private extension FetchAnisetteDataOperation
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         
         let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
+        ALTAppleAPI.shared.authenticationUserAgent = response.userAgent
         
         // 2. Provision against this server unless we have a cached anisette identifier + adi.pb with the same client info.
         // A cached adi.pb from a different anisette implementation is no longer accepted, so discard it when the client info changes.
