@@ -381,28 +381,40 @@ NSNotificationName const ALTDeviceManagerDeviceDidDisconnectNotification = @"ALT
         
         NSProgress *installationProgress = [NSProgress progressWithTotalUnitCount:100 parent:progress pendingUnitCount:1];
         
+        __block NSError *installationError = nil;
         self.installationProgress[UUID] = installationProgress;
         self.installationCompletionHandlers[UUID] = ^(NSError *error) {
-            finish(error);
-            
-            if (temporaryDirectoryURL != nil)
-            {
-                NSError *error = nil;
-                if (![[NSFileManager defaultManager] removeItemAtURL:temporaryDirectoryURL error:&error])
-                {
-                    NSLog(@"Error removing temporary directory. %@", error);
-                }
-            }
-            
+            installationError = error;
             dispatch_semaphore_signal(semaphore);
         };
-        
+
         NSLog(@"Installing to device %@...", udid);
-        
-        instproxy_install(ipc, destinationURL.relativePath.fileSystemRepresentation, options, ALTDeviceManagerUpdateStatus, uuidString);
+
+        instproxy_error_t result = instproxy_install(ipc, destinationURL.relativePath.fileSystemRepresentation, options, ALTDeviceManagerUpdateStatus, uuidString);
         instproxy_client_options_free(options);
-        
-        dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+
+        if (result == INSTPROXY_E_SUCCESS)
+        {
+            dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+        }
+        else
+        {
+            self.installationCompletionHandlers[UUID] = nil;
+            self.installationProgress[UUID] = nil;
+            installationError = [NSError errorWithDomain:AltServerErrorDomain code:ALTServerErrorInstallationFailed userInfo:nil];
+        }
+
+        // instproxy_client_free joins the status thread. Never call it from its callback.
+        finish(installationError);
+
+        if (temporaryDirectoryURL != nil)
+        {
+            NSError *error = nil;
+            if (![[NSFileManager defaultManager] removeItemAtURL:temporaryDirectoryURL error:&error])
+            {
+                NSLog(@"Error removing temporary directory. %@", error);
+            }
+        }
     });
         
     return progress;
@@ -1670,14 +1682,24 @@ void ALTDeviceManagerUpdateStatus(plist_t command, plist_t status, void *uuid)
     uint64_t code = 0;
     instproxy_status_get_error(status, &name, &description, &code);
     
-    if ((percent == -1 && progress.completedUnitCount > 0) || code != 0 || name != NULL)
+    char *statusName = NULL;
+    instproxy_status_get_name(status, &statusName);
+    BOOL missingStatus = statusName == NULL;
+    BOOL complete = statusName && strcmp(statusName, "Complete") == 0;
+    free(statusName);
+
+    if (complete || missingStatus || code != 0 || name != NULL)
     {
         void (^completionHandler)(NSError *) = ALTDeviceManager.sharedManager.installationCompletionHandlers[UUID];
         if (completionHandler != nil)
         {
-            NSString *localizedDescription = @(description ?: "");
+            ALTDeviceManager.sharedManager.installationCompletionHandlers[UUID] = nil;
+            ALTDeviceManager.sharedManager.installationProgress[UUID] = nil;
+
+            NSString *localizedDescription = @(description ?: "") ?: @"";
+
             
-            if (code != 0 || name != NULL)
+            if (missingStatus || code != 0 || name != NULL)
             {
                 NSLog(@"Error installing app. %@ (%@). %@", @(code), @(name ?: ""), localizedDescription);
                 
@@ -1710,9 +1732,6 @@ void ALTDeviceManagerUpdateStatus(plist_t command, plist_t status, void *uuid)
                 NSLog(@"Finished installing app!");
                 completionHandler(nil);
             }
-            
-            ALTDeviceManager.sharedManager.installationCompletionHandlers[UUID] = nil;
-            ALTDeviceManager.sharedManager.installationProgress[UUID] = nil;
         }
     }
     else if (progress.completedUnitCount < percent)
@@ -1721,6 +1740,9 @@ void ALTDeviceManagerUpdateStatus(plist_t command, plist_t status, void *uuid)
         
         NSLog(@"Installation Progress: %@", @(percent));
     }
+
+    free(name);
+    free(description);
 }
 
 void ALTDeviceManagerUpdateAppDeletionStatus(plist_t command, plist_t status, void *uuid)
