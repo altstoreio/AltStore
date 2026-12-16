@@ -29,7 +29,8 @@
 #include <libimobiledevice/mobile_image_mounter.h>
 
 void ALTDeviceManagerUpdateStatus(plist_t command, plist_t status, void *udid);
-void ALTDeviceManagerUpdateAppDeletionStatus(plist_t command, plist_t status, void *uuid);
+typedef void (^ALTDeletionCompletion)(NSError *);
+void ALTDeviceManagerUpdateAppDeletionStatus(plist_t command, plist_t status, void *context);
 void ALTDeviceDidChangeConnectionStatus(const idevice_event_t *event, void *user_data);
 ssize_t ALTDeviceManagerUploadFile(void *buffer, size_t size, void *user_data);
 
@@ -39,7 +40,6 @@ NSNotificationName const ALTDeviceManagerDeviceDidDisconnectNotification = @"ALT
 @interface ALTDeviceManager ()
 
 @property (nonatomic, readonly) NSMutableDictionary<NSUUID *, void (^)(NSError *)> *installationCompletionHandlers;
-@property (nonatomic, readonly) NSMutableDictionary<NSUUID *, void (^)(NSError *)> *deletionCompletionHandlers;
 
 @property (nonatomic, readonly) NSMutableDictionary<NSUUID *, NSProgress *> *installationProgress;
 
@@ -69,7 +69,6 @@ NSNotificationName const ALTDeviceManagerDeviceDidDisconnectNotification = @"ALT
     if (self)
     {
         _installationCompletionHandlers = [NSMutableDictionary dictionary];
-        _deletionCompletionHandlers = [NSMutableDictionary dictionary];
         
         _installationProgress = [NSMutableDictionary dictionary];
         
@@ -617,12 +616,7 @@ NSNotificationName const ALTDeviceManagerDeviceDidDisconnectNotification = @"ALT
         service = NULL;
     }
     
-    NSUUID *UUID = [NSUUID UUID];
-    __block char *uuidString = (char *)malloc(UUID.UUIDString.length + 1);
-    strncpy(uuidString, (const char *)UUID.UUIDString.UTF8String, UUID.UUIDString.length);
-    uuidString[UUID.UUIDString.length] = '\0';
-    
-    self.deletionCompletionHandlers[UUID] = ^(NSError *error) {
+    ALTDeletionCompletion complete = ^(NSError *error) {
         if (error != nil)
         {
             NSString *localizedFailure = [NSString stringWithFormat:NSLocalizedString(@"Could not remove “%@”.", @""), bundleIdentifier];
@@ -637,11 +631,15 @@ NSNotificationName const ALTDeviceManagerDeviceDidDisconnectNotification = @"ALT
         {
             finish(nil);
         }
-        
-        free(uuidString);
     };
-    
-    instproxy_uninstall(ipc, bundleIdentifier.UTF8String, NULL, ALTDeviceManagerUpdateAppDeletionStatus, uuidString);
+
+    void *context = (__bridge_retained void *)[complete copy];
+    instproxy_error_t result = instproxy_uninstall(ipc, bundleIdentifier.UTF8String, NULL, ALTDeviceManagerUpdateAppDeletionStatus, context);
+    if (result != INSTPROXY_E_SUCCESS)
+    {
+        CFRelease(context);
+        complete([NSError errorWithDomain:AltServerErrorDomain code:ALTServerErrorAppDeletionFailed userInfo:nil]);
+    }
 }
 
 #pragma mark - Provisioning Profiles -
@@ -1745,41 +1743,38 @@ void ALTDeviceManagerUpdateStatus(plist_t command, plist_t status, void *uuid)
     free(description);
 }
 
-void ALTDeviceManagerUpdateAppDeletionStatus(plist_t command, plist_t status, void *uuid)
+void ALTDeviceManagerUpdateAppDeletionStatus(plist_t command, plist_t status, void *context)
 {
-    NSUUID *UUID = [[NSUUID alloc] initWithUUIDString:[NSString stringWithUTF8String:(const char *)uuid]];
-    
     char *statusName = NULL;
-    instproxy_status_get_name(status, &statusName);
-
     char *errorName = NULL;
     char *errorDescription = NULL;
     uint64_t code = 0;
+    instproxy_status_get_name(status, &statusName);
     instproxy_status_get_error(status, &errorName, &errorDescription, &code);
-    
-    if ([@(statusName) isEqualToString:@"Complete"] || code != 0 || errorName != NULL)
+
+    // Match the terminal states of instproxy_receive_status_loop.
+    BOOL failed = !statusName || errorName != NULL;
+    if (failed || strcmp(statusName, "Complete") == 0)
     {
-        void (^completionHandler)(NSError *) = ALTDeviceManager.sharedManager.deletionCompletionHandlers[UUID];
-        if (completionHandler != nil)
+        NSError *error = nil;
+        if (failed || code != 0)
         {
-            if (code != 0 || errorName != NULL)
-            {
-                NSLog(@"Error removing app. %@ (%@). %@", @(code), @(errorName ?: ""), @(errorDescription ?: ""));
-                
-                NSError *underlyingError = [NSError errorWithDomain:AltServerInstallationErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: @(errorDescription ?: "")}];
-                NSError *error = [NSError errorWithDomain:AltServerErrorDomain code:ALTServerErrorAppDeletionFailed userInfo:@{NSUnderlyingErrorKey: underlyingError}];
-                
-                completionHandler(error);
-            }
-            else
-            {
-                NSLog(@"Finished removing app!");
-                completionHandler(nil);
-            }
-            
-            ALTDeviceManager.sharedManager.deletionCompletionHandlers[UUID] = nil;
+            NSString *message = @(errorDescription ?: errorName ?: "") ?: @"";
+            NSDictionary *info = message.length ? @{NSLocalizedDescriptionKey: message} : nil;
+            NSError *underlyingError = [NSError errorWithDomain:AltServerInstallationErrorDomain code:code userInfo:info];
+            error = [NSError errorWithDomain:AltServerErrorDomain code:ALTServerErrorAppDeletionFailed userInfo:@{NSUnderlyingErrorKey: underlyingError}];
         }
+
+        // The completion frees the client, which joins this callback's thread.
+        ALTDeletionCompletion complete = (__bridge_transfer ALTDeletionCompletion)context;
+        dispatch_async(ALTDeviceManager.sharedManager.devicesQueue, ^{
+            complete(error);
+        });
     }
+
+    free(statusName);
+    free(errorName);
+    free(errorDescription);
 }
 
 void ALTDeviceDidChangeConnectionStatus(const idevice_event_t *event, void *user_data)
