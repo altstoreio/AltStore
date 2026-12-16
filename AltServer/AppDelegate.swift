@@ -23,7 +23,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     private var statusItem: NSStatusItem?
     
-    private var connectedDevices = [ALTDevice]()
+    private var isRefreshingDevices = false
+    private var isMenuOpen = false
     
     private weak var authenticationAlert: NSAlert?
     
@@ -368,6 +369,34 @@ private extension AppDelegate
 
 extension AppDelegate: NSMenuDelegate
 {
+    private func refreshDevices()
+    {
+        let controllers = [self.connectedDevicesMenuController!, self.sideloadIPAConnectedDevicesMenuController!, self.enableJITMenuController!]
+        for controller in controllers
+        {
+            controller.items = []
+            controller.placeholder = NSLocalizedString("Loading...", comment: "")
+        }
+
+        guard !self.isRefreshingDevices else { return }
+        self.isRefreshingDevices = true
+
+        // Network device discovery can block for several seconds after wake.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let devices = ALTDeviceManager.shared.availableDevices
+            DispatchQueue.main.async {
+                self.isRefreshingDevices = false
+                guard self.isMenuOpen else { return }
+
+                for controller in controllers
+                {
+                    controller.placeholder = NSLocalizedString("No Connected Devices", comment: "")
+                    controller.items = devices
+                }
+            }
+        }
+    }
+
     func menuWillOpen(_ menu: NSMenu)
     {
         guard menu == self.appMenu else { return }
@@ -375,11 +404,8 @@ extension AppDelegate: NSMenuDelegate
         // Clear any cached _jitAppListMenuControllers.
         self._jitAppListMenuControllers.removeAll()
 
-        self.connectedDevices = ALTDeviceManager.shared.availableDevices
-        
-        self.connectedDevicesMenuController.items = self.connectedDevices
-        self.sideloadIPAConnectedDevicesMenuController.items = self.connectedDevices
-        self.enableJITMenuController.items = self.connectedDevices
+        self.isMenuOpen = true
+        self.refreshDevices()
 
         self.launchAtLoginMenuItem.target = self
         self.launchAtLoginMenuItem.action = #selector(AppDelegate.toggleLaunchAtLogin(_:))
@@ -447,8 +473,7 @@ extension AppDelegate: NSMenuDelegate
         // Clearing _jitAppListMenuControllers now prevents action handler from being called.
         // self._jitAppListMenuControllers = []
         
-        // Set `submenuHandler` to nil to prevent prematurely fetching installed apps in menuWillOpen(_:)
-        // when assigning self.connectedDevices to `items` (which implicitly calls `submenuHandler`)
+        self.isMenuOpen = false
         self.enableJITMenuController.submenuHandler = nil
     }
     
