@@ -6,6 +6,7 @@
 //  Copyright © 2020 Riley Testut. All rights reserved.
 //
 
+import AppKit
 import Foundation
 import Network
 
@@ -33,33 +34,73 @@ public class WirelessConnectionHandler: ConnectionHandler
         }
     }
     
-    private lazy var listener = self.makeListener()
+    private var listener: NWListener?
+    private var wakeObserver: NSObjectProtocol?
     private let dispatchQueue = DispatchQueue(label: "io.altstore.WirelessConnectionListener", qos: .utility)
     
-    public func startListening()
+    public init()
     {
-        switch self.state
-        {
-        case .notRunning, .failed: self.listener.start(queue: self.dispatchQueue)
-        default: break
+        self.wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.dispatchQueue.async { [weak self] in
+                guard let self = self, self.listener != nil else { return }
+                self.replaceListener()
+            }
         }
     }
-    
+
+    deinit
+    {
+        if let observer = self.wakeObserver
+        {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        self.listener?.cancel()
+    }
+
+    public func startListening()
+    {
+        self.dispatchQueue.async {
+            switch self.state
+            {
+            case .notRunning, .failed: self.replaceListener()
+            default: break
+            }
+        }
+    }
+
     public func stopListening()
     {
-        switch self.state
-        {
-        case .running: self.listener.cancel()
-        default: break
+        self.dispatchQueue.async {
+            self.listener?.cancel()
+            self.listener = nil
+            self.state = .notRunning
         }
     }
 }
 
 private extension WirelessConnectionHandler
 {
-    func makeListener() -> NWListener
+    // A cancelled listener cannot be started again. Keep established connections alive.
+    func replaceListener()
     {
-        let listener = try! NWListener(using: .tcp)
+        self.listener?.cancel()
+        self.listener = nil
+        do
+        {
+            let listener = try self.makeListener()
+            self.listener = listener
+            self.state = .connecting
+            listener.start(queue: self.dispatchQueue)
+        }
+        catch
+        {
+            self.state = .failed(error)
+        }
+    }
+
+    func makeListener() throws -> NWListener
+    {
+        let listener = try NWListener(using: .tcp)
         
         let service: NWListener.Service
         
@@ -77,7 +118,8 @@ private extension WirelessConnectionHandler
         
         listener.service = service
         
-        listener.serviceRegistrationUpdateHandler = { (serviceChange) in
+        listener.serviceRegistrationUpdateHandler = { [weak self, weak listener] (serviceChange) in
+            guard let self = self, let listener = listener, self.listener === listener else { return }
             switch serviceChange
             {
             case .add(.service(let name, let type, let domain, _)):
@@ -88,7 +130,8 @@ private extension WirelessConnectionHandler
             }
         }
         
-        listener.stateUpdateHandler = { (state) in
+        listener.stateUpdateHandler = { [weak self, weak listener] (state) in
+            guard let self = self, let listener = listener, self.listener === listener else { return }
             switch state
             {
             case .ready: break
@@ -99,8 +142,12 @@ private extension WirelessConnectionHandler
             }
         }
         
-        listener.newConnectionHandler = { [weak self] (connection) in
-            self?.prepare(connection)
+        listener.newConnectionHandler = { [weak self, weak listener] (connection) in
+            guard let self = self, let listener = listener, self.listener === listener else {
+                connection.cancel()
+                return
+            }
+            self.prepare(connection)
         }
         
         return listener
