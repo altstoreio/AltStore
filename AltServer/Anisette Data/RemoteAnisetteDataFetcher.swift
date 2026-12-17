@@ -87,6 +87,11 @@ actor RemoteAnisetteDataFetcher
     private static let timeout: TimeInterval = 90
     private static let placeholderSerialNumber = "C02LKHBBFD57"
 
+    // Identify as a current Mac to Apple, which keeps requiring 2FA for the outdated Mac the servers describe.
+    // These come from a real Mac, and changing the description reprovisions every saved identity.
+    private static let deviceDescription = "<Mac16,6> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    private static let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+
     private let session: URLSession
     private let sessionDelegate = AnisetteSessionDelegate()
 
@@ -130,9 +135,9 @@ actor RemoteAnisetteDataFetcher
 
         let identity = AnisetteIdentity(bytes: identityKey)
 
-        let (clientInfo, serverUserAgent) = try await self.fetchClientInfo(from: serverURL)
-        let (deviceDescription, userAgent) = self.currentMacClientInfo() ?? (clientInfo, serverUserAgent)
-        guard Keychain.shared.anisetteProvisioningClientInfo == clientInfo else {
+        let (clientInfo, _) = try await self.fetchClientInfo(from: serverURL)
+        let provisioningClientInfo = clientInfo + " " + Self.deviceDescription
+        guard Keychain.shared.anisetteProvisioningClientInfo == provisioningClientInfo else {
             throw AnisetteError.provisioningFailed(debugDescription: "The anisette server no longer matches the one that provisioned this identity.")
         }
 
@@ -144,7 +149,7 @@ actor RemoteAnisetteDataFetcher
                                   localUserID: identity.localUserID, routingInfo: routingInfo,
                                   deviceUniqueIdentifier: identity.deviceID,
                                   deviceSerialNumber: Self.placeholderSerialNumber,
-                                  deviceDescription: deviceDescription, userAgent: userAgent)
+                                  deviceDescription: Self.deviceDescription, userAgent: Self.userAgent)
     }
 }
 
@@ -217,17 +222,19 @@ private extension RemoteAnisetteDataFetcher
 
     func fetchAnisetteData(from serverURL: URL) async throws -> RemoteAnisetteData
     {
-        // 1. Fetch client_info from the server, but identify as this Mac to Apple (which keeps requiring 2FA for the outdated Mac the servers describe).
-        let (clientInfo, serverUserAgent) = try await self.fetchClientInfo(from: serverURL)
-        let (deviceDescription, userAgent) = self.currentMacClientInfo() ?? (clientInfo, serverUserAgent)
+        // 1. Fetch client_info from the server.
+        let (clientInfo, _) = try await self.fetchClientInfo(from: serverURL)
 
-        // 2. Reuse the provisioned identity, unless it was provisioned against different client info. (This is the server's client info rather than this Mac's, so updating macOS doesn't register a new Mac.)
+        // 2. Reuse the cached identity only if it matches this server's client info and our device description.
+        // (An adi.pb from a different anisette implementation isn't accepted, and Apple rejects sign-ins claiming a different Mac.)
+        let provisioningClientInfo = clientInfo + " " + Self.deviceDescription
+
         var identity: AnisetteIdentity
         var adiPB: Data
 
         if let identityKey = Keychain.shared.anisetteIdentityKey, identityKey.count == 16,
            let cachedADIPB = Keychain.shared.anisetteADIPB,
-           Keychain.shared.anisetteProvisioningClientInfo == clientInfo
+           Keychain.shared.anisetteProvisioningClientInfo == provisioningClientInfo
         {
             identity = AnisetteIdentity(bytes: identityKey)
             adiPB = cachedADIPB
@@ -238,11 +245,11 @@ private extension RemoteAnisetteDataFetcher
             Logger.main.notice("No up-to-date cached adi.pb; running anisette provisioning against \(serverURL.absoluteString, privacy: .public).")
 
             identity = .make()
-            adiPB = try await self.provision(against: serverURL, clientInfo: deviceDescription, userAgent: userAgent, identity: identity)
+            adiPB = try await self.provision(against: serverURL, clientInfo: Self.deviceDescription, userAgent: Self.userAgent, identity: identity)
 
             Keychain.shared.anisetteIdentityKey = identity.bytes
             Keychain.shared.anisetteADIPB = adiPB
-            Keychain.shared.anisetteProvisioningClientInfo = clientInfo
+            Keychain.shared.anisetteProvisioningClientInfo = provisioningClientInfo
         }
 
         // 4. Fetch anisette headers, re-provisioning once if the server rejects our adi.pb.
@@ -253,11 +260,11 @@ private extension RemoteAnisetteDataFetcher
             Logger.main.notice("Anisette provisioning expired; creating one fresh identity.")
 
             identity = .make()
-            adiPB = try await self.provision(against: serverURL, clientInfo: deviceDescription, userAgent: userAgent, identity: identity)
+            adiPB = try await self.provision(against: serverURL, clientInfo: Self.deviceDescription, userAgent: Self.userAgent, identity: identity)
 
             Keychain.shared.anisetteIdentityKey = identity.bytes
             Keychain.shared.anisetteADIPB = adiPB
-            Keychain.shared.anisetteProvisioningClientInfo = clientInfo
+            Keychain.shared.anisetteProvisioningClientInfo = provisioningClientInfo
 
             headers = try await self.fetchHeaders(from: serverURL, identity: identity, adiPB: adiPB)
         }
@@ -273,8 +280,8 @@ private extension RemoteAnisetteDataFetcher
                                               routingInfo: routingInfo,
                                               deviceUniqueIdentifier: identity.deviceID,
                                               deviceSerialNumber: RemoteAnisetteDataFetcher.placeholderSerialNumber,
-                                              deviceDescription: deviceDescription,
-                                              userAgent: userAgent)
+                                              deviceDescription: Self.deviceDescription,
+                                              userAgent: Self.userAgent)
         return anisetteData
     }
 
@@ -298,25 +305,6 @@ private extension RemoteAnisetteDataFetcher
         return (response.clientInfo, response.userAgent)
     }
     
-    func currentMacClientInfo() -> (clientInfo: String, userAgent: String)?
-    {
-        guard let deviceModel = ProcessInfo.processInfo.deviceModel,
-              let buildVersion = ProcessInfo.processInfo.operatingSystemBuildVersion,
-              let cfNetworkVersion = Bundle(identifier: "com.apple.CFNetwork")?.infoDictionary?["CFBundleVersion"] as? String
-        else { return nil }
-        
-        var systemInfo = utsname()
-        uname(&systemInfo)
-        let darwinVersion = withUnsafeBytes(of: &systemInfo.release) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
-        
-        let osVersion = ProcessInfo.processInfo.operatingSystemVersion.stringValue
-        
-        // GrandSlam rejects "<macOS;...>" with HTTP 503, so use "Mac OS X" (see #1875).
-        let clientInfo = "<\(deviceModel)> <Mac OS X;\(osVersion);\(buildVersion)> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
-        let userAgent = "akd/1.0 CFNetwork/\(cfNetworkVersion) Darwin/\(darwinVersion)"
-        return (clientInfo, userAgent)
-    }
-
     enum HeadersResult
     {
         case headers(machineID: String, oneTimePassword: String, routingInfo: UInt64)
