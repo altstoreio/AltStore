@@ -248,17 +248,18 @@ private extension FetchAnisetteDataOperation
         let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
         
         // Identify as a current Mac to Apple, which keeps requiring 2FA for the outdated Mac the servers describe.
-        // These are from a real Mac, so update them together if they ever need changing.
+        // These come from a real Mac, and changing the description reprovisions every saved identity.
         let deviceDescription = "<Mac16,6> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
         let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
         
         ALTAppleAPI.shared.authenticationUserAgent = userAgent
         
-        // 2. Provision against this server unless we have a cached anisette identifier + adi.pb with the same client info.
-        // A cached adi.pb from a different anisette implementation is no longer accepted, so discard it when the server's client info changes.
+        // 2. Provision a new identity unless the cached one matches this server's client info and our device description.
+        // (An adi.pb from a different anisette implementation isn't accepted, and Apple rejects sign-ins claiming a different Mac.)
+        let provisioningClientInfo = response.clientInfo + " " + deviceDescription
         let identity: AnisetteIdentity
         let adiPB: Data
-        if let id = Keychain.shared.anisetteIdentityKey, let pb = Keychain.shared.anisetteADIPB, Keychain.shared.anisetteProvisioningClientInfo == response.clientInfo
+        if let id = Keychain.shared.anisetteIdentityKey, let pb = Keychain.shared.anisetteADIPB, Keychain.shared.anisetteProvisioningClientInfo == provisioningClientInfo
         {
             identity = AnisetteIdentity(bytes: id)
             adiPB = pb
@@ -275,7 +276,7 @@ private extension FetchAnisetteDataOperation
             
             Keychain.shared.anisetteIdentityKey = identity.bytes
             Keychain.shared.anisetteADIPB = adiPB
-            Keychain.shared.anisetteProvisioningClientInfo = response.clientInfo
+            Keychain.shared.anisetteProvisioningClientInfo = provisioningClientInfo
         }
 
         // 3. Fetch anisette headers
