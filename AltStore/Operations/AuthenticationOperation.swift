@@ -41,7 +41,11 @@ enum AuthenticationErrorCode: Int, ALTErrorEnum, CaseIterable
 class AuthenticationOperation: ResultOperation<(ALTTeam, ALTCertificate, ALTAppleAPISession)>, @unchecked Sendable
 {
     let context: AuthenticatedOperationContext
-    
+
+    /// How many times one sign-in may replace an anisette identity that Apple refuses.
+    /// Apple can refuse several new identities in a row.
+    private static let maximumIdentityReplacements = 10
+
     private var presentingViewController: UIViewController? {
         return self.context.presentingViewController
     }
@@ -382,10 +386,12 @@ private extension AuthenticationOperation
         }
     }
     
-    func authenticate(appleID: String, password: String, completionHandler: @escaping (Result<(ALTAccount, ALTAppleAPISession), Swift.Error>) -> Void)
+    func authenticate(appleID: String, password: String, remainingIdentityReplacements: Int = AuthenticationOperation.maximumIdentityReplacements,
+                      completionHandler: @escaping (Result<(ALTAccount, ALTAppleAPISession), Swift.Error>) -> Void)
     {
         self.appleIDEmailAddress = appleID
-        
+        var didRequestVerificationCode = false
+
         // Apple can ask for the anisette data to be resynchronized partway through signing in (hsc 434),
         // which only the anisette server that provisioned it can do.
         ALTAppleAPI.shared.anisetteDataResyncHandler = { [weak self] (sim, completionHandler) in
@@ -415,6 +421,8 @@ private extension AuthenticationOperation
                 if let presentingViewController = self.presentingViewController
                 {
                     verificationHandler = { (completionHandler) in
+                        didRequestVerificationCode = true
+
                         DispatchQueue.main.async {
                             let alertController = UIAlertController(title: NSLocalizedString("Please enter the 6-digit verification code that was sent to your Apple devices.", comment: ""), message: nil, preferredStyle: .alert)
                             alertController.addTextField { (textField) in
@@ -462,6 +470,16 @@ private extension AuthenticationOperation
                     {
                         completionHandler(.success((account, session)))
                     }
+                    else if let error, self.isIdentityRefusal(error), !didRequestVerificationCode
+                    {
+                        // Discard the identity even when out of replacements, so the next sign-in starts with a new one.
+                        FetchAnisetteDataOperation.discardCachedIdentity(deviceID: anisetteData.deviceUniqueIdentifier)
+
+                        guard remainingIdentityReplacements > 0, !self.isCancelled else { return completionHandler(.failure(error)) }
+
+                        Logger.sideload.notice("Apple refused the anisette identity (-29004). Retrying with a new one, \(remainingIdentityReplacements, privacy: .public) replacement(s) left.")
+                        self.authenticate(appleID: appleID, password: password, remainingIdentityReplacements: remainingIdentityReplacements - 1, completionHandler: completionHandler)
+                    }
                     else
                     {
                         completionHandler(.failure(error ?? OperationError.unknown()))
@@ -471,6 +489,14 @@ private extension AuthenticationOperation
         }
         
         self.operationQueue.addOperation(fetchAnisetteDataOperation)
+    }
+
+    /// Whether Apple refused the anisette identity itself, which only a new identity can resolve.
+    /// AltServer provides its own identity, so this applies only to remote anisette servers.
+    func isIdentityRefusal(_ error: Swift.Error) -> Bool
+    {
+        let nsError = error as NSError
+        return UserDefaults.shared.prefersRemoteAltServer && nsError.domain == ALTUnderlyingAppleAPIErrorDomain && nsError.code == -29004
     }
     
     func fetchTeam(for account: ALTAccount, session: ALTAppleAPISession, completionHandler: @escaping (Result<ALTTeam, Swift.Error>) -> Void)
