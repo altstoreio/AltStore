@@ -67,7 +67,18 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
         
         self.session = URLSession(configuration: configuration)
     }
-    
+
+    /// Discards the cached anisette identity so the next fetch provisions a new one.
+    /// Does nothing if another operation has already replaced the identity with the given device ID.
+    static func discardCachedIdentity(deviceID: String)
+    {
+        guard let bytes = Keychain.shared.anisetteIdentityKey, AnisetteIdentity(bytes: bytes).deviceID == deviceID else { return }
+
+        Keychain.shared.anisetteIdentityKey = nil
+        Keychain.shared.anisetteADIPB = nil
+        Keychain.shared.anisetteProvisioningClientInfo = nil
+    }
+
     override func main()
     {
         super.main()
