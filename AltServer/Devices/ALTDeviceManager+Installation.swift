@@ -25,6 +25,7 @@ let altstoreBundleID = "com.rileytestut.AltStore"
 
 private let appGroupsSemaphore = DispatchSemaphore(value: 1)
 private let developerDiskManager = DeveloperDiskManager()
+private let maximumAnisetteIdentityReplacements = 10
 
 private let session: URLSession = {
     let configuration = URLSessionConfiguration.default
@@ -440,10 +441,18 @@ private extension ALTDeviceManager
         dataTask.resume()
     }
     
-    func authenticate(appleID: String, password: String, anisetteData: ALTAnisetteData, completionHandler: @escaping (Result<(ALTAccount, ALTAppleAPISession), Error>) -> Void)
+    func authenticate(appleID: String,
+                      password: String,
+                      anisetteData: ALTAnisetteData,
+                      remainingIdentityReplacements: Int = maximumAnisetteIdentityReplacements,
+                      completionHandler: @escaping (Result<(ALTAccount, ALTAppleAPISession), Error>) -> Void)
     {
+        var didRequestVerificationCode = false
+
         func handleVerificationCode(_ completionHandler: @escaping (String?) -> Void)
         {
+            didRequestVerificationCode = true
+
             DispatchQueue.main.async {
                 let alert = NSAlert()
                 alert.messageText = NSLocalizedString("Two-Factor Authentication Enabled", comment: "")
@@ -483,11 +492,42 @@ private extension ALTDeviceManager
             {
                 completionHandler(.success((account, session)))
             }
+            else if let error, self.isRemoteAnisetteIdentityRefusal(error), !didRequestVerificationCode
+            {
+                // Always discard the refused identity so even if retries run out, the next sign-in provisions a fresh one.
+                AnisetteDataManager.shared.discardRemoteAnisetteIdentity(deviceID: anisetteData.deviceUniqueIdentifier) {
+                    guard remainingIdentityReplacements > 0 else {
+                        return completionHandler(.failure(error))
+                    }
+
+                    Logger.main.notice("Apple refused the remote anisette identity (-29004). Retrying with a new one, \(remainingIdentityReplacements, privacy: .public) replacement(s) left.")
+
+                    AnisetteDataManager.shared.requestAnisetteData { (result) in
+                        switch result
+                        {
+                        case .failure(let fetchError): completionHandler(.failure(fetchError))
+                        case .success(let freshAnisetteData):
+                            self.authenticate(appleID: appleID,
+                                              password: password,
+                                              anisetteData: freshAnisetteData,
+                                              remainingIdentityReplacements: remainingIdentityReplacements - 1,
+                                              completionHandler: completionHandler)
+                        }
+                    }
+                }
+            }
             else
             {
                 completionHandler(.failure(error ?? ALTAppleAPIError.unknown()))
             }
         }
+    }
+
+    func isRemoteAnisetteIdentityRefusal(_ error: Error) -> Bool
+    {
+        guard #available(macOS 27, *) else { return false }
+        let nsError = error as NSError
+        return nsError.domain == ALTUnderlyingAppleAPIErrorDomain && nsError.code == -29004
     }
     
     func fetchTeam(for account: ALTAccount, session: ALTAppleAPISession, completionHandler: @escaping (Result<ALTTeam, Error>) -> Void)

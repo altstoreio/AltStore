@@ -145,6 +145,18 @@ actor RemoteAnisetteDataFetcher
                                   deviceSerialNumber: Self.placeholderSerialNumber,
                                   deviceDescription: clientInfo, userAgent: userAgent)
     }
+
+    /// Discards the cached remote anisette identity so the next fetch provisions a new one.
+    /// Does nothing if another caller has already replaced `deviceID`.
+    func discardIdentity(deviceID: String)
+    {
+        guard let identityKey = Keychain.shared.anisetteIdentityKey,
+              identityKey.count == 16,
+              AnisetteIdentity(bytes: identityKey).deviceID == deviceID
+        else { return }
+
+        Keychain.shared.resetAnisetteIdentity()
+    }
 }
 
 @available(macOS 13, *)

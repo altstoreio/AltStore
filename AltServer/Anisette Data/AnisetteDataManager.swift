@@ -124,6 +124,16 @@ class AnisetteDataManager: NSObject
             }
         }
     }
+
+    func discardRemoteAnisetteIdentity(deviceID: String, completion: @escaping () -> Void)
+    {
+        guard #available(macOS 27, *) else { return completion() }
+
+        Task {
+            await RemoteAnisetteDataFetcher.shared.discardIdentity(deviceID: deviceID)
+            completion()
+        }
+    }
 }
 
 private extension AnisetteDataManager
