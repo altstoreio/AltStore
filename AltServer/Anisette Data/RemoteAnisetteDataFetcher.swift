@@ -43,7 +43,7 @@ struct RemoteAnisetteData: Sendable
 
     func makeAnisetteData() -> ALTAnisetteData
     {
-        return ALTAnisetteData(machineID: self.machineID,
+        let anisetteData = ALTAnisetteData(machineID: self.machineID,
                                oneTimePassword: self.oneTimePassword,
                                localUserID: self.localUserID,
                                routingInfo: self.routingInfo,
@@ -53,6 +53,8 @@ struct RemoteAnisetteData: Sendable
                                date: Date(),
                                locale: .current,
                                timeZone: .current)
+        anisetteData.userAgent = self.userAgent
+        return anisetteData
     }
 }
 

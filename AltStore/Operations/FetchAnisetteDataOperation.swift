@@ -119,7 +119,7 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                 }
                 .ignoresCase()
                 
-                if anisetteData.deviceDescription.contains(regex)
+                if anisetteData.userAgent == nil, anisetteData.deviceDescription.contains(regex)
                 {
                     // Replace legacy Xcode identifier (which Apple's servers now reject) with akd's.
                     let sanitizedDescription = anisetteData.deviceDescription.replacing(regex, with: "com.apple.akd/1.0")
@@ -246,6 +246,10 @@ private extension FetchAnisetteDataOperation
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         
         let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
+
+        guard !response.clientInfo.isEmpty, !response.clientInfo.contains("\r"), !response.clientInfo.contains("\n"),
+              !response.userAgent.isEmpty, !response.userAgent.contains("\r"), !response.userAgent.contains("\n")
+        else { throw AnisetteServerError.invalidResponse(serverURL: serverURL) }
         
         // 2. Provision against this server unless we have a cached anisette identifier + adi.pb with the same client info.
         // A cached adi.pb from a different anisette implementation is no longer accepted, so discard it when the client info changes.
@@ -280,7 +284,7 @@ private extension FetchAnisetteDataOperation
         let (machineID, oneTimePassword, routingInfo) = try await self.fetchHeaders(from: serverURL, identity: identity, adiPB: adiPB, sim: sim)
 
         // 4. Construct & return ALTAnisetteData
-        return ALTAnisetteData(
+        let anisetteData = ALTAnisetteData(
             machineID: machineID,
             oneTimePassword: oneTimePassword,
             localUserID: identity.localUserID,
@@ -292,6 +296,8 @@ private extension FetchAnisetteDataOperation
             locale: .current,
             timeZone: .current
         )
+        anisetteData.userAgent = response.userAgent
+        return anisetteData
     }
 
     func fetchHeaders(from serverURL: URL, identity: AnisetteIdentity, adiPB: Data, sim: String? = nil) async throws -> (machineID: String, oneTimePassword: String, routingInfo: UInt64)

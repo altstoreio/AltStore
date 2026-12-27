@@ -67,7 +67,6 @@ class AnisetteDataManager: NSObject
                 do
                 {
                     let anisetteData = try await RemoteAnisetteDataFetcher.shared.fetchAnisetteData()
-                    ALTAppleAPI.shared.authenticationUserAgent = anisetteData.userAgent
                     completion(.success(anisetteData.makeAnisetteData()))
                 }
                 catch
@@ -115,7 +114,6 @@ class AnisetteDataManager: NSObject
             do
             {
                 let anisetteData = try await RemoteAnisetteDataFetcher.shared.resync(sim: sim)
-                ALTAppleAPI.shared.authenticationUserAgent = anisetteData.userAgent
                 completion(.success(anisetteData.makeAnisetteData()))
             }
             catch
