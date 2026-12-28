@@ -87,6 +87,13 @@ actor RemoteAnisetteDataFetcher
     private static let timeout: TimeInterval = 90
     private static let placeholderSerialNumber = "C02LKHBBFD57"
 
+    // X-MMe-Client-Info and User-Agent reported to Apple, both when provisioning the anisette identity and when signing in with it.
+    // Apple answers -29004 ("environment mismatch") when sign-in reports a different client than the one the identity
+    // was provisioned with, so both steps must send the same strings. They describe a current Mac instead of the
+    // macOS 10.12.6 client that public anisette servers report. Same values as nab138/isideload (iloader 2.4.7+).
+    private static let clientInfo = "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    private static let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+
     private let session: URLSession
     private let sessionDelegate = AnisetteSessionDelegate()
 
@@ -130,9 +137,8 @@ actor RemoteAnisetteDataFetcher
 
         let identity = AnisetteIdentity(bytes: identityKey)
 
-        let (clientInfo, userAgent) = try await self.fetchClientInfo(from: serverURL)
-        guard Keychain.shared.anisetteProvisioningClientInfo == clientInfo else {
-            throw AnisetteError.provisioningFailed(debugDescription: "The anisette server no longer matches the one that provisioned this identity.")
+        guard Keychain.shared.anisetteProvisioningClientInfo == Self.clientInfo else {
+            throw AnisetteError.provisioningFailed(debugDescription: "The anisette identity was provisioned with different client info.")
         }
 
         let headers = try await self.fetchHeaders(from: serverURL, identity: identity, adiPB: adiPB, sim: sim)
@@ -143,7 +149,7 @@ actor RemoteAnisetteDataFetcher
                                   localUserID: identity.localUserID, routingInfo: routingInfo,
                                   deviceUniqueIdentifier: identity.deviceID,
                                   deviceSerialNumber: Self.placeholderSerialNumber,
-                                  deviceDescription: clientInfo, userAgent: userAgent)
+                                  deviceDescription: Self.clientInfo, userAgent: Self.userAgent)
     }
 }
 
@@ -217,8 +223,8 @@ private extension RemoteAnisetteDataFetcher
 
     func fetchAnisetteData(from serverURL: URL) async throws -> RemoteAnisetteData
     {
-        // 1. Fetch client_info from the server.
-        let (clientInfo, userAgent) = try await self.fetchClientInfo(from: serverURL)
+        // 1. Provision with the client info that sign-in will report, not the server's.
+        let (clientInfo, userAgent) = (RemoteAnisetteDataFetcher.clientInfo, RemoteAnisetteDataFetcher.userAgent)
 
         // 2. Reuse the provisioned identity, unless it was provisioned against different client info.
         var identity: AnisetteIdentity
@@ -265,7 +271,7 @@ private extension RemoteAnisetteDataFetcher
             throw AnisetteError.remoteServerInvalidResponse(serverURL: serverURL)
         }
 
-        // 5. Assemble the result. deviceDescription and userAgent must be the server's, so they match the client that generated the anisette data.
+        // 5. Assemble the result. deviceDescription and userAgent must be the ones the identity was provisioned with.
         let anisetteData = RemoteAnisetteData(machineID: machineID,
                                               oneTimePassword: oneTimePassword,
                                               localUserID: identity.localUserID,
@@ -275,26 +281,6 @@ private extension RemoteAnisetteDataFetcher
                                               deviceDescription: clientInfo,
                                               userAgent: userAgent)
         return anisetteData
-    }
-
-    func fetchClientInfo(from serverURL: URL) async throws -> (clientInfo: String, userAgent: String)
-    {
-        struct Response: Decodable
-        {
-            var clientInfo: String
-            var userAgent: String
-        }
-
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-
-        let clientInfoURL = serverURL.appending(components: "v3", "client_info")
-        let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
-
-        guard !response.clientInfo.isEmpty, !response.clientInfo.contains("\r"), !response.clientInfo.contains("\n"),
-              !response.userAgent.isEmpty, !response.userAgent.contains("\r"), !response.userAgent.contains("\n")
-        else { throw AnisetteError.remoteServerInvalidResponse(serverURL: serverURL, debugDescription: "The server must supply a client_info and a user_agent.") }
-        return (response.clientInfo, response.userAgent)
     }
 
     enum HeadersResult
@@ -572,6 +558,10 @@ private extension RemoteAnisetteDataFetcher
         request.setValue("text/x-xml-plist", forHTTPHeaderField: "Accept")
         request.setValue("27.0 (27A5218g)", forHTTPHeaderField: "X-Xcode-Version")
         request.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
+        // Same app identity and serial number that AltSign sends when signing in, so provisioning and sign-in describe one client.
+        request.setValue("Xcode", forHTTPHeaderField: "X-Apple-Client-App-Name")
+        request.setValue("com.apple.dt.Xcode", forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
+        request.setValue("C02000000000", forHTTPHeaderField: "X-Apple-I-SRL-NO")
         request.setValue("close", forHTTPHeaderField: "Connection")
         request.setValue(clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
         request.setValue(identity.localUserID, forHTTPHeaderField: "X-Apple-I-MD-LU")

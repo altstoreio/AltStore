@@ -48,6 +48,13 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
 {
     let context: OperationContext
 
+    // X-MMe-Client-Info and User-Agent reported to Apple, both when provisioning the anisette identity and when signing in with it.
+    // Apple answers -29004 ("environment mismatch") when sign-in reports a different client than the one the identity
+    // was provisioned with, so both steps must send the same strings. They describe a current Mac instead of the
+    // macOS 10.12.6 client that public anisette servers report. Same values as AltServer's RemoteAnisetteDataFetcher.
+    private static let clientInfo = "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    private static let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+
     // Set to Apple's X-Apple-I-MD-DATA to resynchronize the existing anisette data instead of fetching it normally.
     var resynchronizationData: String?
 
@@ -124,6 +131,12 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                     // Replace legacy Xcode identifier (which Apple's servers now reject) with akd's.
                     let sanitizedDescription = anisetteData.deviceDescription.replacing(regex, with: "com.apple.akd/1.0")
                     anisetteData.deviceDescription = sanitizedDescription
+                }
+
+                if anisetteData.deviceDescription == Self.clientInfo
+                {
+                    // Sign in with the User-Agent this client info was provisioned with, instead of AltSign's default.
+                    ALTAppleAPI.shared.authenticationUserAgent = Self.userAgent
                 }
 
                 self.finish(.success(anisetteData))
@@ -245,7 +258,9 @@ private extension FetchAnisetteDataOperation
         let decoder = Foundation.JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         
-        let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
+        // Still ask the server, so an unreachable one fails here, but provision and sign in with our own client info instead of the server's.
+        let _: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
+        let response = Response(clientInfo: Self.clientInfo, userAgent: Self.userAgent)
         
         // 2. Provision against this server unless we have a cached anisette identifier + adi.pb with the same client info.
         // A cached adi.pb from a different anisette implementation is no longer accepted, so discard it when the client info changes.
@@ -590,6 +605,12 @@ private extension FetchAnisetteDataOperation
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("text/x-xml-plist", forHTTPHeaderField: "Content-Type")
         request.setValue("*/*", forHTTPHeaderField: "Accept")
+        // Same app identity and serial number that AltSign sends when signing in, so provisioning and sign-in describe one client.
+        request.setValue("27.0 (27A5218g)", forHTTPHeaderField: "X-Xcode-Version")
+        request.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
+        request.setValue("Xcode", forHTTPHeaderField: "X-Apple-Client-App-Name")
+        request.setValue("com.apple.dt.Xcode", forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
+        request.setValue("C02000000000", forHTTPHeaderField: "X-Apple-I-SRL-NO")
         request.setValue(clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
         request.setValue(identity.localUserID, forHTTPHeaderField: "X-Apple-I-MD-LU")
         request.setValue(identity.deviceID, forHTTPHeaderField: "X-Mme-Device-Id")
