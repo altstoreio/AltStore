@@ -265,11 +265,9 @@ class AuthenticationOperation: ResultOperation<(ALTTeam, ALTCertificate, ALTAppl
                 try context.save()
                 
                 // Update keychain
-                Keychain.shared.appleIDEmailAddress = self.appleIDEmailAddress ?? altTeam.account.appleID // Prefer the user's provided email address over the one associated with their account (which may be outdated).
-                Keychain.shared.appleIDPassword = self.appleIDPassword
+                Keychain.shared.setAppleIDPassword(self.appleIDPassword, forAccountID: account.identifier)
                 
-                Keychain.shared.signingCertificate = altCertificate.p12Data()
-                Keychain.shared.signingCertificatePassword = altCertificate.machineIdentifier
+                Keychain.shared.storeSigningCertificate(altCertificate, for: altTeam.identifier)
                 
                 self.showInstructionsIfNecessary() { (didShowInstructions) in
                     
@@ -357,14 +355,19 @@ private extension AuthenticationOperation
             }
         }
         
-        if let appleID = Keychain.shared.appleIDEmailAddress, let password = Keychain.shared.appleIDPassword
-        {
+        DatabaseManager.shared.persistentContainer.performBackgroundTask { context in
+            guard let activeAccount = DatabaseManager.shared.activeAccount(in: context),
+                  let password = Keychain.shared.appleIDPassword(forAccountID: activeAccount.identifier, appleID: activeAccount.appleID)
+            else { return authenticate() }
+
+            let accountID = activeAccount.identifier
             Logger.sideload.notice("Authenticating Apple ID...")
             
-            self.authenticate(appleID: appleID, password: password) { (result) in
+            self.authenticate(appleID: activeAccount.appleID, password: password) { (result) in
                 switch result
                 {
                 case .success((let account, let session)):
+                    guard account.identifier == accountID else { return authenticate() }
                     self.appleIDPassword = password
                     completionHandler(.success((account, session)))
                     
@@ -375,10 +378,6 @@ private extension AuthenticationOperation
                     completionHandler(.failure(error))
                 }
             }
-        }
-        else
-        {
-            authenticate()
         }
     }
     
@@ -594,25 +593,35 @@ private extension AuthenticationOperation
             do
             {
                 let certificates = try Result(certificates, error).get()
-                
-                if
-                    let data = Keychain.shared.signingCertificate,
-                    let localCertificate = ALTCertificate(p12Data: data, password: nil),
-                    let certificate = certificates.first(where: { $0.serialNumber == localCertificate.serialNumber })
+
+                func validated(_ cached: ALTCertificate?) -> ALTCertificate?
                 {
-                    // We have a certificate stored in the keychain and it hasn't been revoked.
-                    localCertificate.machineIdentifier = certificate.machineIdentifier
-                    completionHandler(.success(localCertificate))
+                    guard let cached, let certificate = certificates.first(where: { $0.serialNumber == cached.serialNumber }) else { return nil }
+                    cached.machineIdentifier = certificate.machineIdentifier
+                    return cached
                 }
-                else if
-                    let serialNumber = Keychain.shared.signingCertificateSerialNumber,
-                    let privateKey = Keychain.shared.signingCertificatePrivateKey,
-                    let certificate = certificates.first(where: { $0.serialNumber == serialNumber })
+
+                func recoverLegacyPrivateKey() -> ALTCertificate?
                 {
-                    // LEGACY
-                    // We have the private key for one of the certificates, so add it to certificate and use it.
-                    certificate.privateKey = privateKey
-                    completionHandler(.success(certificate))
+                    guard let serialNumber = Keychain.shared.legacySigningCertificateSerialNumber,
+                          let privateKey = Keychain.shared.legacySigningCertificatePrivateKey,
+                          let certificate = certificates.first(where: { $0.serialNumber == serialNumber }),
+                          let data = certificate.data, let candidate = ALTCertificate(data: data) else { return nil }
+
+                    // The key and serial were separate synchronized items, so verify the pair before using it.
+                    candidate.privateKey = privateKey
+                    guard let pkcs12 = candidate.p12Data(), !pkcs12.isEmpty,
+                          let recovered = ALTCertificate(p12Data: pkcs12, password: nil),
+                          recovered.serialNumber == serialNumber else { return nil }
+                    recovered.machineIdentifier = certificate.machineIdentifier
+                    return recovered
+                }
+
+                if let localCertificate = validated(Keychain.shared.signingCertificate(for: team.identifier))
+                    ?? validated(Keychain.shared.legacySigningCertificate)
+                    ?? recoverLegacyPrivateKey()
+                {
+                    completionHandler(.success(localCertificate))
                 }
                 else if
                     let serialNumber = Bundle.main.object(forInfoDictionaryKey: Bundle.Info.certificateID) as? String,
@@ -620,7 +629,8 @@ private extension AuthenticationOperation
                     let machineIdentifier = certificate.machineIdentifier,
                     FileManager.default.fileExists(atPath: Bundle.main.certificateURL.path),
                     let data = try? Data(contentsOf: Bundle.main.certificateURL),
-                    let localCertificate = ALTCertificate(p12Data: data, password: machineIdentifier)
+                    let localCertificate = ALTCertificate(p12Data: data, password: machineIdentifier),
+                    localCertificate.serialNumber == certificate.serialNumber
                 {
                     // We have an embedded certificate that hasn't been revoked.
                     localCertificate.machineIdentifier = machineIdentifier
