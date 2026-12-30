@@ -135,19 +135,25 @@ private extension FeaturedViewController
             let interSectionSpacing = 30.0
             let titleSize = NSCollectionLayoutSize(widthDimension: .estimated(100), heightDimension: .estimated(30))
             
+            // Wide screens (e.g. unfolded iPhone Duo) get capped, centered groups; phones keep the pristine layout.
+            let isWideLayout = layoutEnvironment.traitCollection.horizontalSizeClass == .regular && layoutEnvironment.container.effectiveContentSize.width >= 700
+            let containerWidth = layoutEnvironment.container.effectiveContentSize.width
+            let cappedGroupWidth = min(containerWidth, 380)
+            
             switch section
             {
             case .recentlyUpdated:
                 let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(AppBannerView.standardHeight))
                 let item = NSCollectionLayoutItem(layoutSize: itemSize)
                 
-                let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(AppBannerView.standardHeight * 2 + spacing))
+                let groupWidth: NSCollectionLayoutDimension = isWideLayout ? .absolute(cappedGroupWidth) : .fractionalWidth(1.0)
+                let groupSize = NSCollectionLayoutSize(widthDimension: groupWidth, heightDimension: .absolute(AppBannerView.standardHeight * 2 + spacing))
                 let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item, item]) // 2 items per group
                 group.interItemSpacing = .fixed(spacing)
                 
                 let layoutSection = NSCollectionLayoutSection(group: group)
                 layoutSection.interGroupSpacing = spacing
-                layoutSection.orthogonalScrollingBehavior = .groupPagingCentered
+                layoutSection.orthogonalScrollingBehavior = isWideLayout ? .groupPaging : .groupPagingCentered
                 layoutSection.contentInsets.bottom = interSectionSpacing
                 layoutSection.boundarySupplementaryItems = [
                     NSCollectionLayoutBoundarySupplementaryItem(layoutSize: titleSize, elementKind: ElementKind.sectionHeader.rawValue, alignment: .topLeading)
@@ -155,13 +161,17 @@ private extension FeaturedViewController
                 return layoutSection
                 
             case .categories:
-                let itemWidth = (layoutEnvironment.container.effectiveContentSize.width - spacing) / 2
+                // More columns on wide screens instead of stretching two tiles edge-to-edge. Ungated = pristine 2 columns.
+                // Column count stays even so grid boundaries divide cleanly at the Duo hinge (Apple foldable guidance).
+                var columnCount = isWideLayout ? min(4, max(2, Int((containerWidth + spacing) / 250))) : 2
+                if columnCount == 3 { columnCount = 4 }
+                let itemWidth = (containerWidth - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)
                 let itemHeight = 90.0
                 let itemSize = NSCollectionLayoutSize(widthDimension: .absolute(itemWidth), heightDimension: .absolute(itemHeight))
                 let item = NSCollectionLayoutItem(layoutSize: itemSize)
                 
                 let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(itemHeight))
-                let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: [item, item]) // 2 items per group
+                let group = NSCollectionLayoutGroup.horizontal(layoutSize: groupSize, subitems: (0..<columnCount).map { _ in item })
                 group.interItemSpacing = .fixed(spacing)
                 
                 let layoutSection = NSCollectionLayoutSection(group: group)
@@ -193,7 +203,8 @@ private extension FeaturedViewController
                 let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: itemHeight)
                 let item = NSCollectionLayoutItem(layoutSize: itemSize)
                 
-                let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: itemHeight)
+                let groupWidth: NSCollectionLayoutDimension = isWideLayout ? .absolute(cappedGroupWidth) : .fractionalWidth(1.0)
+                let groupSize = NSCollectionLayoutSize(widthDimension: groupWidth, heightDimension: itemHeight)
                 let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item])
                 group.interItemSpacing = .fixed(spacing)
                 
@@ -204,7 +215,7 @@ private extension FeaturedViewController
                 
                 let layoutSection = NSCollectionLayoutSection(group: group)
                 layoutSection.interGroupSpacing = spacing
-                layoutSection.orthogonalScrollingBehavior = .groupPagingCentered
+                layoutSection.orthogonalScrollingBehavior = isWideLayout ? .groupPaging : .groupPagingCentered
                 layoutSection.contentInsets.top = 8
                 layoutSection.contentInsets.bottom = interSectionSpacing
                 layoutSection.boundarySupplementaryItems = [titleHeader, buttonHeader]

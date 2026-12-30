@@ -78,6 +78,25 @@ class NewsViewController: UICollectionViewController, PeekPopPreviewing
         NotificationCenter.default.addObserver(self, selector: #selector(NewsViewController.importApp(_:)), name: AppDelegate.importAppDeepLinkNotification, object: nil)
     }
     
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator)
+    {
+        super.viewWillTransition(to: size, with: coordinator)
+        
+        // Cell sizes depend on width (capped when wide), so cached sizes are stale after a resize.
+        self.cachedCellSizes.removeAll()
+    }
+    
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?)
+    {
+        super.traitCollectionDidChange(previousTraitCollection)
+        
+        // Clear cached sizes when the wide-layout gate flips (e.g. fold/unfold).
+        if self.traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass
+        {
+            self.cachedCellSizes.removeAll()
+        }
+    }
+    
     override func viewDidLoad()
     {
         super.viewDidLoad()
@@ -448,7 +467,10 @@ extension NewsViewController: UICollectionViewDelegateFlowLayout
             return previousSize
         }
         
-        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: collectionView.bounds.width)
+        // Cap post width when wide (e.g. unfolded iPhone Duo) instead of stretching edge-to-edge.
+        let contentWidth = collectionView.bounds.width - collectionView.adjustedContentInset.left - collectionView.adjustedContentInset.right
+        let itemWidth = self.view.isWideLayout ? min(contentWidth, 720) : collectionView.bounds.width
+        let widthConstraint = self.prototypeCell.contentView.widthAnchor.constraint(equalToConstant: itemWidth)
         NSLayoutConstraint.activate([widthConstraint])
         defer { NSLayoutConstraint.deactivate([widthConstraint]) }
         
@@ -480,6 +502,16 @@ extension NewsViewController: UICollectionViewDelegateFlowLayout
         if section == 0
         {
             insets.top = 10
+        }
+        
+        if self.view.isWideLayout
+        {
+            // Center capped posts in the content area (see sizeForItemAt).
+            let contentWidth = collectionView.bounds.width - collectionView.adjustedContentInset.left - collectionView.adjustedContentInset.right
+            let itemWidth = min(contentWidth, 720)
+            let sideInset = max(0, (contentWidth - itemWidth) / 2)
+            insets.left = sideInset
+            insets.right = sideInset
         }
         
         return insets
