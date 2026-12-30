@@ -48,6 +48,12 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
 {
     let context: OperationContext
 
+    // Identify as a current Mac to Apple, which keeps requiring 2FA for the outdated Mac the servers describe.
+    // These come from a real Mac, and changing the description reprovisions every saved identity.
+    private static let deviceDescription = "<Mac16,6> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    private static let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+    private static let serialNumber = "C02LKHBBFD57"
+
     // Set to Apple's X-Apple-I-MD-DATA to resynchronize the existing anisette data instead of fetching it normally.
     var resynchronizationData: String?
 
@@ -124,6 +130,17 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                     // Replace legacy Xcode identifier (which Apple's servers now reject) with akd's.
                     let sanitizedDescription = anisetteData.deviceDescription.replacing(regex, with: "com.apple.akd/1.0")
                     anisetteData.deviceDescription = sanitizedDescription
+                }
+
+                if anisetteData.deviceDescription == Self.deviceDescription
+                {
+                    // Remote anisette data (ours or AltServer's) claims to be this Mac, so send its matching User-Agent.
+                    ALTAppleAPI.shared.authenticationUserAgent = Self.userAgent
+                }
+                else
+                {
+                    // Anisette data is from a real Mac, so clear any User-Agent left over from a previous remote sign-in.
+                    ALTAppleAPI.shared.authenticationUserAgent = nil
                 }
 
                 self.finish(.success(anisetteData))
@@ -247,16 +264,9 @@ private extension FetchAnisetteDataOperation
         
         let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
         
-        // Identify as a current Mac to Apple, which keeps requiring 2FA for the outdated Mac the servers describe.
-        // These come from a real Mac, and changing the description reprovisions every saved identity.
-        let deviceDescription = "<Mac16,6> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
-        let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
-        
-        ALTAppleAPI.shared.authenticationUserAgent = userAgent
-        
-        // 2. Provision a new identity unless the cached one matches this server's client info and our device description.
+        // 2. Provision a new identity unless the cached one matches this server's client info and our device description + serial number.
         // (An adi.pb from a different anisette implementation isn't accepted, and Apple rejects sign-ins claiming a different Mac.)
-        let provisioningClientInfo = response.clientInfo + " " + deviceDescription
+        let provisioningClientInfo = [response.clientInfo, Self.deviceDescription, Self.serialNumber].joined(separator: " ")
         let identity: AnisetteIdentity
         let adiPB: Data
         if let id = Keychain.shared.anisetteIdentityKey, let pb = Keychain.shared.anisetteADIPB, Keychain.shared.anisetteProvisioningClientInfo == provisioningClientInfo
@@ -272,7 +282,7 @@ private extension FetchAnisetteDataOperation
             Logger.sideload.notice("No up-to-date cached adi.pb; running anisette provisioning against \(serverURL.absoluteString, privacy: .public).")
             
             identity = AnisetteIdentity.make()
-            adiPB = try await self.provision(against: serverURL, clientInfo: deviceDescription, userAgent: userAgent, identity: identity)
+            adiPB = try await self.provision(against: serverURL, clientInfo: Self.deviceDescription, userAgent: Self.userAgent, identity: identity)
             
             Keychain.shared.anisetteIdentityKey = identity.bytes
             Keychain.shared.anisetteADIPB = adiPB
@@ -294,8 +304,8 @@ private extension FetchAnisetteDataOperation
             localUserID: identity.localUserID,
             routingInfo: routingInfo,
             deviceUniqueIdentifier: identity.deviceID,
-            deviceSerialNumber: "C02LKHBBFD57",
-            deviceDescription: deviceDescription,
+            deviceSerialNumber: Self.serialNumber,
+            deviceDescription: Self.deviceDescription,
             date: .now,
             locale: .current,
             timeZone: .current
@@ -598,6 +608,11 @@ private extension FetchAnisetteDataOperation
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("text/x-xml-plist", forHTTPHeaderField: "Content-Type")
         request.setValue("*/*", forHTTPHeaderField: "Accept")
+        request.setValue("27.0 (27A5218g)", forHTTPHeaderField: "X-Xcode-Version")
+        request.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
+        request.setValue("Xcode", forHTTPHeaderField: "X-Apple-Client-App-Name")
+        request.setValue("com.apple.dt.Xcode", forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
+        request.setValue(Self.serialNumber, forHTTPHeaderField: "X-Apple-I-SRL-NO")
         request.setValue(clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
         request.setValue(identity.localUserID, forHTTPHeaderField: "X-Apple-I-MD-LU")
         request.setValue(identity.deviceID, forHTTPHeaderField: "X-Mme-Device-Id")

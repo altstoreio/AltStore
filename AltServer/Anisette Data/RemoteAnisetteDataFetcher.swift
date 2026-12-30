@@ -85,12 +85,12 @@ actor RemoteAnisetteDataFetcher
     static let shared = RemoteAnisetteDataFetcher()
 
     private static let timeout: TimeInterval = 90
-    private static let placeholderSerialNumber = "C02LKHBBFD57"
 
     // Identify as a current Mac to Apple, which keeps requiring 2FA for the outdated Mac the servers describe.
     // These come from a real Mac, and changing the description reprovisions every saved identity.
     private static let deviceDescription = "<Mac16,6> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
     private static let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+    private static let serialNumber = "C02LKHBBFD57"
 
     private let session: URLSession
     private let sessionDelegate = AnisetteSessionDelegate()
@@ -136,7 +136,7 @@ actor RemoteAnisetteDataFetcher
         let identity = AnisetteIdentity(bytes: identityKey)
 
         let (clientInfo, _) = try await self.fetchClientInfo(from: serverURL)
-        let provisioningClientInfo = clientInfo + " " + Self.deviceDescription
+        let provisioningClientInfo = [clientInfo, Self.deviceDescription, Self.serialNumber].joined(separator: " ")
         guard Keychain.shared.anisetteProvisioningClientInfo == provisioningClientInfo else {
             throw AnisetteError.provisioningFailed(debugDescription: "The anisette server no longer matches the one that provisioned this identity.")
         }
@@ -148,7 +148,7 @@ actor RemoteAnisetteDataFetcher
         return RemoteAnisetteData(machineID: machineID, oneTimePassword: oneTimePassword,
                                   localUserID: identity.localUserID, routingInfo: routingInfo,
                                   deviceUniqueIdentifier: identity.deviceID,
-                                  deviceSerialNumber: Self.placeholderSerialNumber,
+                                  deviceSerialNumber: Self.serialNumber,
                                   deviceDescription: Self.deviceDescription, userAgent: Self.userAgent)
     }
 }
@@ -225,9 +225,9 @@ private extension RemoteAnisetteDataFetcher
         // 1. Fetch client_info from the server.
         let (clientInfo, _) = try await self.fetchClientInfo(from: serverURL)
 
-        // 2. Reuse the cached identity only if it matches this server's client info and our device description.
+        // 2. Reuse the cached identity only if it matches this server's client info and our device description + serial number.
         // (An adi.pb from a different anisette implementation isn't accepted, and Apple rejects sign-ins claiming a different Mac.)
-        let provisioningClientInfo = clientInfo + " " + Self.deviceDescription
+        let provisioningClientInfo = [clientInfo, Self.deviceDescription, Self.serialNumber].joined(separator: " ")
 
         var identity: AnisetteIdentity
         var adiPB: Data
@@ -279,7 +279,7 @@ private extension RemoteAnisetteDataFetcher
                                               localUserID: identity.localUserID,
                                               routingInfo: routingInfo,
                                               deviceUniqueIdentifier: identity.deviceID,
-                                              deviceSerialNumber: RemoteAnisetteDataFetcher.placeholderSerialNumber,
+                                              deviceSerialNumber: Self.serialNumber,
                                               deviceDescription: Self.deviceDescription,
                                               userAgent: Self.userAgent)
         return anisetteData
@@ -580,6 +580,9 @@ private extension RemoteAnisetteDataFetcher
         request.setValue("text/x-xml-plist", forHTTPHeaderField: "Accept")
         request.setValue("27.0 (27A5218g)", forHTTPHeaderField: "X-Xcode-Version")
         request.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
+        request.setValue("Xcode", forHTTPHeaderField: "X-Apple-Client-App-Name")
+        request.setValue("com.apple.dt.Xcode", forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
+        request.setValue(Self.serialNumber, forHTTPHeaderField: "X-Apple-I-SRL-NO")
         request.setValue("close", forHTTPHeaderField: "Connection")
         request.setValue(clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
         request.setValue(identity.localUserID, forHTTPHeaderField: "X-Apple-I-MD-LU")
