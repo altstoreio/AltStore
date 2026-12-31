@@ -54,6 +54,12 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
     private static let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
     private static let serialNumber = "C02LKHBBFD57"
 
+    // GrandSlam nevertheless answers some OS versions in X-MMe-Client-Info with an SMS 2FA path that 403s
+    // (#1844/#1849/#1889, #1772) or a 6-digit prompt no device receives, so the OS reported at sign-in is
+    // rewritten to a known-good one (SideStore#1745, #1894). "Mac OS X", not "macOS", since GrandSlam
+    // rejects the latter with HTTP 503 (#1875).
+    fileprivate static let clientInfoOS = "26.6;25F84"
+
     // Set to Apple's X-Apple-I-MD-DATA to resynchronize the existing anisette data instead of fetching it normally.
     var resynchronizationData: String?
 
@@ -107,6 +113,7 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                 }
                 else if let server = self.context.server
                 {
+                    ALTAppleAPI.shared.authenticationUserAgent = nil
                     anisetteData = try await self.fetchAnisetteData(fromAltServer: server)
                 }
                 else
@@ -142,6 +149,10 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                     // Anisette data is from a real Mac, so clear any User-Agent left over from a previous remote sign-in.
                     ALTAppleAPI.shared.authenticationUserAgent = nil
                 }
+
+                // Rewrite the OS for every anisette source, including AltServer, whose client info may
+                // still carry a stale OS.
+                anisetteData.deviceDescription = anisetteData.deviceDescription.replacingOccurrences(of: #"<(?:Mac OS X|macOS);[^>]*>"#, with: "<Mac OS X;\(FetchAnisetteDataOperation.clientInfoOS)>", options: .regularExpression)
 
                 self.finish(.success(anisetteData))
             }
