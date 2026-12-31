@@ -235,6 +235,38 @@ extension AltTests
     }
 }
 
+// Caching AltStore for refresh
+extension AltTests
+{
+    func testRestoringBackgroundTaskIdentifiersBeforeResigning()
+    {
+        let original = "com.rileytestut.AltStore"
+        for installed in ["com.TEAM." + original, original + ".TEAM"]
+        {
+            let otherTasks = [installed + "Extra.Task", "other." + installed + ".Task"]
+            var info: [String: Any] = [
+                "CFBundleIdentifier": installed,
+                Bundle.Info.backgroundTaskIDs: [installed + ".Refresh", installed + ".*"] + otherTasks
+            ]
+
+            Bundle.Info.restoreBundleIdentifier(original, in: &info)
+            XCTAssertEqual(info["CFBundleIdentifier"] as? String, original)
+            XCTAssertEqual(info[Bundle.Info.backgroundTaskIDs] as? [String], [original + ".Refresh", original + ".*"] + otherTasks)
+
+            Bundle.Info.restoreBundleIdentifier(original, in: &info)
+            XCTAssertEqual(info[Bundle.Info.backgroundTaskIDs] as? [String], [original + ".Refresh", original + ".*"] + otherTasks)
+        }
+    }
+
+    func testRestoringAnExtensionWithoutBackgroundTasks()
+    {
+        var info: [String: Any] = ["CFBundleIdentifier": "com.TEAM.example.Widget"]
+        Bundle.Info.restoreBundleIdentifier("example.Widget", in: &info)
+        XCTAssertEqual(info["CFBundleIdentifier"] as? String, "example.Widget")
+        XCTAssertNil(info[Bundle.Info.backgroundTaskIDs])
+    }
+}
+
 // Local Errors
 extension AltTests
 {

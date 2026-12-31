@@ -371,7 +371,7 @@ private extension DatabaseManager
                     let infoPlistURL = bundle.bundleURL.appendingPathComponent("Info.plist")
                     
                     guard var infoDictionary = bundle.completeInfoDictionary else { throw ALTError(.missingInfoPlist) }
-                    infoDictionary[kCFBundleIdentifierKey as String] = bundleID
+                    Bundle.Info.restoreBundleIdentifier(bundleID, in: &infoDictionary)
                     try (infoDictionary as NSDictionary).write(to: infoPlistURL)
                 }
                 

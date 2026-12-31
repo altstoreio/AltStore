@@ -22,6 +22,21 @@ public extension Bundle
         public static let exportedUTIs = "UTExportedTypeDeclarations"
         public static let backgroundModes = "UIBackgroundModes"
         public static let backgroundTaskIDs = "BGTaskSchedulerPermittedIdentifiers"
+
+        /// Restore the task prefix too, otherwise signing the cached app adds the team identifier twice.
+        public static func restoreBundleIdentifier(_ original: String, in info: inout [String: Any])
+        {
+            let key = kCFBundleIdentifierKey as String
+            if let installed = info[key] as? String, installed != original,
+               let tasks = info[Bundle.Info.backgroundTaskIDs] as? [String]
+            {
+                info[Bundle.Info.backgroundTaskIDs] = tasks.map { task in
+                    guard task.hasPrefix(installed + ".") else { return task }
+                    return original + task.dropFirst(installed.count)
+                }
+            }
+            info[key] = original
+        }
         
         public static let untetherURL = "ALTFugu14UntetherURL"
         public static let untetherRequired = "ALTFugu14UntetherRequired"
