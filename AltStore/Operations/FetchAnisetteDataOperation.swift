@@ -48,11 +48,16 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
 {
     let context: OperationContext
 
-    // Public anisette servers report a stale client info (<MacBookPro13,3> <Mac OS X;10.12.6;16G29>). GrandSlam
-    // answers its 10.12.6 OS with an SMS 2FA path that 403s (#1844/#1849/#1889, #1772), and answers an unrelated
-    // current-Mac model with -22410 (#1904) because the model no longer matches the anisette device. Keep the
-    // source's own model and user agent and report only a current OS, as SideStore#1745 does. "Mac OS X", not
-    // "macOS", since GrandSlam rejects the latter with HTTP 503 (#1875).
+    // Identify as a current Mac to Apple, which keeps requiring 2FA for the outdated Mac the servers describe.
+    // These come from a real Mac, and changing the description reprovisions every saved identity.
+    private static let deviceDescription = "<Mac16,6> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    private static let userAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+    private static let serialNumber = "C02LKHBBFD57"
+
+    // GrandSlam nevertheless answers some OS versions in X-MMe-Client-Info with an SMS 2FA path that 403s
+    // (#1844/#1849/#1889, #1772) or a 6-digit prompt no device receives, so the OS reported at sign-in is
+    // rewritten to a known-good one (SideStore#1745, #1894). "Mac OS X", not "macOS", since GrandSlam
+    // rejects the latter with HTTP 503 (#1875).
     fileprivate static let clientInfoOS = "26.6;25F84"
 
     // Set to Apple's X-Apple-I-MD-DATA to resynchronize the existing anisette data instead of fetching it normally.
@@ -134,8 +139,19 @@ class FetchAnisetteDataOperation: ResultOperation<ALTAnisetteData>, @unchecked S
                     anisetteData.deviceDescription = sanitizedDescription
                 }
 
-                // Rewrite the description for every anisette source, including AltServer, whose client info may
-                // still carry the server's stale OS.
+                if anisetteData.deviceDescription == Self.deviceDescription
+                {
+                    // Remote anisette data (ours or AltServer's) claims to be this Mac, so send its matching User-Agent.
+                    ALTAppleAPI.shared.authenticationUserAgent = Self.userAgent
+                }
+                else
+                {
+                    // Anisette data is from a real Mac, so clear any User-Agent left over from a previous remote sign-in.
+                    ALTAppleAPI.shared.authenticationUserAgent = nil
+                }
+
+                // Rewrite the OS for every anisette source, including AltServer, whose client info may
+                // still carry a stale OS.
                 anisetteData.deviceDescription = anisetteData.deviceDescription.replacingOccurrences(of: #"<(?:Mac OS X|macOS);[^>]*>"#, with: "<Mac OS X;\(FetchAnisetteDataOperation.clientInfoOS)>", options: .regularExpression)
 
                 self.finish(.success(anisetteData))
@@ -258,13 +274,13 @@ private extension FetchAnisetteDataOperation
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         
         let response: Response = try await self.send(URLRequest(url: clientInfoURL), decoder: decoder, anisetteServerURL: serverURL)
-        ALTAppleAPI.shared.authenticationUserAgent = response.userAgent
         
-        // 2. Provision against this server unless we have a cached anisette identifier + adi.pb with the same client info.
-        // A cached adi.pb from a different anisette implementation is no longer accepted, so discard it when the client info changes.
+        // 2. Provision a new identity unless the cached one matches this server's client info and our device description + serial number.
+        // (An adi.pb from a different anisette implementation isn't accepted, and Apple rejects sign-ins claiming a different Mac.)
+        let provisioningClientInfo = [response.clientInfo, Self.deviceDescription, Self.serialNumber].joined(separator: " ")
         let identity: AnisetteIdentity
         let adiPB: Data
-        if let id = Keychain.shared.anisetteIdentityKey, let pb = Keychain.shared.anisetteADIPB, Keychain.shared.anisetteProvisioningClientInfo == response.clientInfo
+        if let id = Keychain.shared.anisetteIdentityKey, let pb = Keychain.shared.anisetteADIPB, Keychain.shared.anisetteProvisioningClientInfo == provisioningClientInfo
         {
             identity = AnisetteIdentity(bytes: id)
             adiPB = pb
@@ -277,11 +293,11 @@ private extension FetchAnisetteDataOperation
             Logger.sideload.notice("No up-to-date cached adi.pb; running anisette provisioning against \(serverURL.absoluteString, privacy: .public).")
             
             identity = AnisetteIdentity.make()
-            adiPB = try await self.provision(against: serverURL, clientInfo: response.clientInfo, userAgent: response.userAgent, identity: identity)
+            adiPB = try await self.provision(against: serverURL, clientInfo: Self.deviceDescription, userAgent: Self.userAgent, identity: identity)
             
             Keychain.shared.anisetteIdentityKey = identity.bytes
             Keychain.shared.anisetteADIPB = adiPB
-            Keychain.shared.anisetteProvisioningClientInfo = response.clientInfo
+            Keychain.shared.anisetteProvisioningClientInfo = provisioningClientInfo
         }
 
         // 3. Fetch anisette headers
@@ -299,8 +315,8 @@ private extension FetchAnisetteDataOperation
             localUserID: identity.localUserID,
             routingInfo: routingInfo,
             deviceUniqueIdentifier: identity.deviceID,
-            deviceSerialNumber: "C02LKHBBFD57",
-            deviceDescription: response.clientInfo,
+            deviceSerialNumber: Self.serialNumber,
+            deviceDescription: Self.deviceDescription,
             date: .now,
             locale: .current,
             timeZone: .current
@@ -603,6 +619,11 @@ private extension FetchAnisetteDataOperation
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("text/x-xml-plist", forHTTPHeaderField: "Content-Type")
         request.setValue("*/*", forHTTPHeaderField: "Accept")
+        request.setValue("27.0 (27A5218g)", forHTTPHeaderField: "X-Xcode-Version")
+        request.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
+        request.setValue("Xcode", forHTTPHeaderField: "X-Apple-Client-App-Name")
+        request.setValue("com.apple.dt.Xcode", forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
+        request.setValue(Self.serialNumber, forHTTPHeaderField: "X-Apple-I-SRL-NO")
         request.setValue(clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
         request.setValue(identity.localUserID, forHTTPHeaderField: "X-Apple-I-MD-LU")
         request.setValue(identity.deviceID, forHTTPHeaderField: "X-Mme-Device-Id")

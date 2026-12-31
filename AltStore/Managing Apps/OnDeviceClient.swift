@@ -54,13 +54,22 @@ final class OnDeviceClient: Sendable
     {
         progress.totalUnitCount = 100
         
-        let stagingPath = "/PublicStaging/\(bundleIdentifier).ipa"
+        let stagingDirectory = "/PublicStaging"
+        let stagingPath = "\(stagingDirectory)/\(bundleIdentifier).ipa"
         
         Logger.sideload.notice("Transferring \(bundleIdentifier, privacy: .public) to device...")
         
         // First, copy the .ipa into the device's staging folder.
         try await self.perform(withService: .afc) { afc in
             let ipaData = try Data(contentsOf: ipaURL, options: .mappedIfSafe)
+            
+            // Create the staging folder in case AltStore wasn't installed with AltServer (which usually creates it).
+            if let makeDirectoryError = afc_make_directory(afc, stagingDirectory)
+            {
+                // Directory likely already exists, so log error instead of throwing.
+                let error = OnDeviceError.serviceFailed(ffiError: makeDirectoryError, freeError: true)
+                Logger.sideload.info("Failed to create PublicStaging directory: \(error.ffiUnderlyingError?.localizedDescription ?? "unknown error", privacy: .public)")
+            }
             
             var file: OpaquePointer?
             if let openError = afc_file_open(afc, stagingPath, AfcWrOnly, &file)
