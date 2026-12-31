@@ -32,8 +32,14 @@ extension ImportCertificateViewController
 
 class ImportCertificateViewController: UIViewController
 {
+    enum Decision
+    {
+        case imported(ALTCertificate)
+        case revoke
+    }
+
     var validCertificates: [ALTCertificate]?
-    var completionHandler: ((Result<ALTCertificate, Error>) -> Void)?
+    var completionHandler: ((Decision) -> Void)?
     
     private var _importCertificateContinuation: CheckedContinuation<URL, Error>?
     
@@ -51,7 +57,7 @@ class ImportCertificateViewController: UIViewController
         
         self.placeholderView.detailTextLabel.textAlignment = .left
         self.placeholderView.detailTextLabel.textColor = UIColor.white.withAlphaComponent(0.6)
-        self.placeholderView.detailTextLabel.text = NSLocalizedString("AltStore is unable to use an existing signing certificate, so it must create a new one. This will cause any apps installed with AltStore on other devices to stop working.\n\nTo prevent this, please export the signing certificate from AltStore's settings on another device and import it below.", comment: "")
+        self.placeholderView.detailTextLabel.text = NSLocalizedString("AltStore needs a signing certificate to install apps. To keep using your existing certificate, export it from AltStore settings on your other device and import it here.\n\nIf you can’t import it, you can revoke it and create a new one.", comment: "")
         
         self.importButton.preferredFont = UIFont.systemFont(ofSize: 19, weight: .semibold)
         self.cancelButton.titleLabel?.font = UIFont.systemFont(ofSize: 20, weight: .semibold)
@@ -103,7 +109,7 @@ private extension ImportCertificateViewController
                 guard let certificate = self.validCertificates?.first(where: { $0.serialNumber == signingCertificate.serialNumber }) else { throw ImportError(.invalidCertificate) }
                 
                 signingCertificate.machineIdentifier = certificate.machineIdentifier
-                self.completionHandler?(.success(signingCertificate))
+                self.completionHandler?(.imported(signingCertificate))
             }
             catch is CancellationError
             {
@@ -121,15 +127,15 @@ private extension ImportCertificateViewController
         }
     }
     
-    @IBAction func cancel(_ sender: UIButton)
+    @IBAction func confirmRevocation(_ sender: UIButton)
     {
         Task<Void, Never> {
             do
             {
-                let action = UIAlertAction(title: NSLocalizedString("Skip", comment: ""), style: .destructive)
-                try await self.presentConfirmationAlert(title: NSLocalizedString("Skip Importing Certificate?", comment: ""), message: NSLocalizedString("Apps installed with AltStore on other devices may stop working.", comment: ""), primaryAction: action)
+                let action = UIAlertAction(title: NSLocalizedString("Revoke Certificate", comment: ""), style: .destructive)
+                try await self.presentConfirmationAlert(title: NSLocalizedString("Revoke Existing Development Certificate?", comment: ""), message: NSLocalizedString("Apps signed with this certificate in Xcode or AltStore may stop working until you sign and install them again.", comment: ""), primaryAction: action)
                 
-                self.completionHandler?(.failure(CancellationError()))
+                self.completionHandler?(.revoke)
             }
             catch
             {

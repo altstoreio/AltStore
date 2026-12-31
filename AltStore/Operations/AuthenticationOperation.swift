@@ -559,26 +559,25 @@ private extension AuthenticationOperation
                         let certificate = certificates.first(where: { $0.machineName?.starts(with: "AltStore") == true }) ?? certificates.first
                     else { throw AuthenticationError(.noCertificate) }
                     
-                    do
-                    {
-                        let certificate = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ALTCertificate, Error>) in
-                            let importCertificateViewController = self.storyboard.instantiateViewController(withIdentifier: "importCertificateViewController") as! ImportCertificateViewController
-                            importCertificateViewController.validCertificates = certificates
-                            importCertificateViewController.completionHandler = { result in
-                                continuation.resume(with: result)
-                            }
-                            
-                            if !self.present(importCertificateViewController)
-                            {
-                                continuation.resume(throwing: AuthenticationError(.noCertificate))
-                            }
+                    let decision = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ImportCertificateViewController.Decision, Error>) in
+                        let importCertificateViewController = self.storyboard.instantiateViewController(withIdentifier: "importCertificateViewController") as! ImportCertificateViewController
+                        importCertificateViewController.validCertificates = certificates
+                        importCertificateViewController.completionHandler = { decision in
+                            continuation.resume(returning: decision)
                         }
-                        
-                        completionHandler(.success(certificate))
+
+                        if !self.present(importCertificateViewController)
+                        {
+                            continuation.resume(throwing: AuthenticationError(.noCertificate))
+                        }
                     }
-                    catch is CancellationError
+
+                    switch decision
                     {
-                        // Cancel == revoke existing certificate
+                    case .imported(let importedCertificate):
+                        completionHandler(.success(importedCertificate))
+
+                    case .revoke:
                         try await ALTAppleAPI.shared.revoke(certificate, for: team, session: session)
                         requestCertificate()
                     }

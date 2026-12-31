@@ -527,11 +527,11 @@
                                     <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="0Gl-nM-cwc">
                                         <rect key="frame" x="0.0" y="59" width="343" height="30"/>
                                         <fontDescription key="fontDescription" type="boldSystem" pointSize="15"/>
-                                        <state key="normal" title="Skip">
+                                        <state key="normal" title="Revoke Certificate…">
                                             <color key="titleColor" white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
                                         </state>
                                         <connections>
-                                            <action selector="cancel:" destination="dUu-x1-rMJ" eventType="primaryActionTriggered" id="kn8-eI-BHY"/>
+                                            <action selector="confirmRevocation:" destination="dUu-x1-rMJ" eventType="primaryActionTriggered" id="kn8-eI-BHY"/>
                                         </connections>
                                     </button>
                                 </subviews>

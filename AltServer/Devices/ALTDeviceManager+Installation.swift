@@ -531,41 +531,16 @@ private extension ALTDeviceManager
                 let certificateFileURL = FileManager.default.certificatesDirectory.appendingPathComponent(team.identifier + ".p12")
                 try FileManager.default.createDirectory(at: FileManager.default.certificatesDirectory, withIntermediateDirectories: true, attributes: nil)
                 
-                var isCancelled = false
-                
-                // Check if there is another AltStore certificate, which means AltStore has been installed with this Apple ID before.
                 let altstoreCertificate = certificates.first { $0.machineName?.starts(with: "AltStore") == true }
-                if let previousCertificate = altstoreCertificate
+                if let previousCertificate = altstoreCertificate,
+                   FileManager.default.fileExists(atPath: certificateFileURL.path),
+                   let data = try? Data(contentsOf: certificateFileURL),
+                   let certificate = ALTCertificate(p12Data: data, password: previousCertificate.machineIdentifier)
                 {
-                    if FileManager.default.fileExists(atPath: certificateFileURL.path),
-                       let data = try? Data(contentsOf: certificateFileURL),
-                       let certificate = ALTCertificate(p12Data: data, password: previousCertificate.machineIdentifier)
-                    {
-                        // Manually set machineIdentifier so we can encrypt + embed certificate if needed.
-                        certificate.machineIdentifier = previousCertificate.machineIdentifier
-                        return completionHandler(.success(certificate))
-                    }
-                                        
-                    DispatchQueue.main.sync {
-                        let alert = NSAlert()
-                        alert.messageText = NSLocalizedString("Multiple AltServers Not Supported", comment: "")
-                        alert.informativeText = NSLocalizedString("Please use the same AltServer you previously used with this Apple ID, or else apps installed with other AltServers will stop working.\n\nAre you sure you want to continue?", comment: "")
-                        
-                        alert.addButton(withTitle: NSLocalizedString("Continue", comment: ""))
-                        alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
-                        
-                        NSRunningApplication.current.activate(options: .activateIgnoringOtherApps)
-                        
-                        let buttonIndex = alert.runModal()
-                        if buttonIndex == NSApplication.ModalResponse.alertSecondButtonReturn
-                        {
-                            isCancelled = true
-                        }
-                    }
-                    
-                    guard !isCancelled else { return completionHandler(.failure(OperationError(.cancelled))) }
+                    certificate.machineIdentifier = previousCertificate.machineIdentifier
+                    return completionHandler(.success(certificate))
                 }
-                
+
                 func addCertificate()
                 {
                     ALTAppleAPI.shared.addCertificate(machineName: "AltStore", to: team, session: session) { (certificate, error) in
@@ -608,34 +583,29 @@ private extension ALTDeviceManager
                     }
                 }
                 
-                if let certificate = altstoreCertificate ?? certificates.first
-                {
-                    if team.type != .free
-                    {
-                        DispatchQueue.main.sync {
-                            let alert = NSAlert()
-                            alert.messageText = NSLocalizedString("Installing this app will revoke your iOS development certificate.", comment: "")
-                            alert.informativeText = NSLocalizedString("""
-    This will not affect apps you've submitted to the App Store, but may cause apps you've installed to your devices with Xcode to stop working until you reinstall them.
+                guard let certificate = altstoreCertificate ?? certificates.first else { return addCertificate() }
 
-    To prevent this from happening, feel free to try again with another Apple ID.
-    """, comment: "")
-                            
-                            alert.addButton(withTitle: NSLocalizedString("Continue", comment: ""))
-                            alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
-                            
-                            NSRunningApplication.current.activate(options: .activateIgnoringOtherApps)
-                            
-                            let buttonIndex = alert.runModal()
-                            if buttonIndex == NSApplication.ModalResponse.alertSecondButtonReturn
-                            {
-                                isCancelled = true
-                            }
-                        }
-                        
-                        guard !isCancelled else { return completionHandler(.failure(OperationError(.cancelled))) }
+                DispatchQueue.main.async {
+                    let alert = NSAlert()
+                    alert.alertStyle = .warning
+                    alert.messageText = NSLocalizedString("Revoke Existing Development Certificate?", comment: "")
+                    if altstoreCertificate != nil
+                    {
+                        alert.informativeText = NSLocalizedString("Apps signed with this certificate may stop working. To keep using the certificate, cancel and use the same AltServer you previously used with this Apple ID.", comment: "")
                     }
-                    
+                    else
+                    {
+                        alert.informativeText = NSLocalizedString("Apps installed with Xcode using this certificate may stop working until you sign and install them again. Apps on the App Store are unaffected.", comment: "")
+                    }
+
+                    alert.addButton(withTitle: NSLocalizedString("Cancel", comment: ""))
+                    alert.addButton(withTitle: NSLocalizedString("Revoke Certificate and Install", comment: "")).hasDestructiveAction = true
+                    NSRunningApplication.current.activate(options: .activateIgnoringOtherApps)
+
+                    guard alert.runModal() == .alertSecondButtonReturn else {
+                        return completionHandler(.failure(OperationError(.cancelled)))
+                    }
+
                     ALTAppleAPI.shared.revoke(certificate, for: team, session: session) { (success, error) in
                         do
                         {
@@ -647,10 +617,6 @@ private extension ALTDeviceManager
                             completionHandler(.failure(error))
                         }
                     }
-                }
-                else
-                {
-                    addCertificate()
                 }
             }
             catch
