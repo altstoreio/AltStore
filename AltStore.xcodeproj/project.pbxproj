@@ -16,6 +16,7 @@
 		823E345E305A00E900EBB2DE /* LocalAnisetteDataManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 823E345D305A00E900EBB2DE /* LocalAnisetteDataManager.swift */; };
 		825E55C6302D5A2700392655 /* IDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 825E55C5302D5A2700392655 /* IDevice */; };
 		825E55C8302D621900392655 /* OnDeviceClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 825E55C7302D621900392655 /* OnDeviceClient.swift */; };
+		86539BEFEC454199B48FABDC /* PairingPortDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D0403E33F4B47FC820F9F14 /* PairingPortDiscovery.swift */; };
 		825E55CC302E69CE00392655 /* RemoteAltServerSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 825E55CB302E69CE00392655 /* RemoteAltServerSetupView.swift */; };
 		826DFD67304B80080046A042 /* RemoteAltServerSetupComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826DFD66304B80080046A042 /* RemoteAltServerSetupComponents.swift */; };
 		827C54343049D2F800770FD3 /* AnisetteServerError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 827C54333049D2F800770FD3 /* AnisetteServerError.swift */; };
@@ -863,6 +864,7 @@
 		821769AA2FE99E2400980080 /* AnisetteServerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnisetteServerManager.swift; sourceTree = "<group>"; };
 		823E345D305A00E900EBB2DE /* LocalAnisetteDataManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAnisetteDataManager.swift; sourceTree = "<group>"; };
 		825E55C7302D621900392655 /* OnDeviceClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDeviceClient.swift; sourceTree = "<group>"; };
+		7D0403E33F4B47FC820F9F14 /* PairingPortDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingPortDiscovery.swift; sourceTree = "<group>"; };
 		825E55CB302E69CE00392655 /* RemoteAltServerSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAltServerSetupView.swift; sourceTree = "<group>"; };
 		826DFD66304B80080046A042 /* RemoteAltServerSetupComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAltServerSetupComponents.swift; sourceTree = "<group>"; };
 		827C54333049D2F800770FD3 /* AnisetteServerError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnisetteServerError.swift; sourceTree = "<group>"; };
@@ -2193,6 +2195,7 @@
 				D5399FAD2BE56B030038DDEF /* JoinPatreonViewController.swift */,
 				D5399FAF2BE56B120038DDEF /* JoinPatreonViewController.xib */,
 				825E55C7302D621900392655 /* OnDeviceClient.swift */,
+				7D0403E33F4B47FC820F9F14 /* PairingPortDiscovery.swift */,
 			);
 			path = "Managing Apps";
 			sourceTree = "<group>";
@@ -3822,6 +3825,7 @@
 				D54058BB2A1D8FE3008CCC58 /* UIColor+AltStore.swift in Sources */,
 				BFE6326C22A86FF300F30809 /* AuthenticationOperation.swift in Sources */,
 				825E55C8302D621900392655 /* OnDeviceClient.swift in Sources */,
+				86539BEFEC454199B48FABDC /* PairingPortDiscovery.swift in Sources */,
 				BFF435D8255CBDAB00DD724F /* ALTApplication+AltStoreApp.swift in Sources */,
 				BF4B78FE24B3D1DB008AB4AC /* SceneDelegate.swift in Sources */,
 				D543C27A3034F7D9009869A6 /* PairDeviceOperation.swift in Sources */,

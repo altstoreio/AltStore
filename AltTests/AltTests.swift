@@ -235,6 +235,70 @@ extension AltTests
     }
 }
 
+// Local pairing service
+extension AltTests
+{
+    @MainActor
+    func testPairingPortRediscovery() async
+    {
+        var advertised: [UInt16] = [62000]
+        var lookups = 0
+        let discovery = PairingPortDiscovery {
+            lookups += 1
+            return advertised
+        }
+        let first = await discovery.reachablePort { $0 == 62000 }
+        XCTAssertEqual(first, 62000)
+
+        let reused = await discovery.reachablePort { $0 == 62000 }
+        XCTAssertEqual(reused, 62000)
+        XCTAssertEqual(lookups, 1)
+
+        advertised = [0, 62000, 62001, 62001, 62002]
+        var attempts: [UInt16] = []
+        let refreshed = await discovery.reachablePort { port in
+            attempts.append(port)
+            return port == 62002
+        }
+        XCTAssertEqual(refreshed, 62002)
+        XCTAssertEqual(lookups, 2)
+        XCTAssertEqual(attempts, [62000, 62001, 62002])
+    }
+
+    @MainActor
+    func testPairingPortFallback() async
+    {
+        let discovery = PairingPortDiscovery { [] }
+        let fallback = await discovery.reachablePort { $0 == 49152 }
+        XCTAssertEqual(fallback, 49152)
+
+        var attempts: [UInt16] = []
+        let unavailable = await discovery.reachablePort { port in
+            attempts.append(port)
+            return false
+        }
+        XCTAssertNil(unavailable)
+        XCTAssertEqual(attempts, [49152])
+    }
+
+    @MainActor
+    func testCancelledPairingLookupSkipsFallback() async
+    {
+        let lookup = Task { @MainActor in
+            let discovery = PairingPortDiscovery {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return []
+            }
+            return await discovery.reachablePort { _ in
+                XCTFail("Cancelled lookup attempted a connection")
+                return true
+            }
+        }
+        let result = await lookup.value
+        XCTAssertNil(result)
+    }
+}
+
 // Local Errors
 extension AltTests
 {

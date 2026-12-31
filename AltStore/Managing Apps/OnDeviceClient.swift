@@ -16,16 +16,16 @@ import AltSign
 final class OnDeviceClient: Sendable
 {
     private static let tunnelHost = "10.7.0.1" // The address LocalDevVPN assigns to this device (must match the VPN's configured address).
-    private static let tunnelPort: UInt16 = 49152 // The fixed port iOS's pairing service listens on.
-    
-    private static let tunnelAddress: sockaddr_in = {
+
+    private static func tunnelAddress(port: UInt16) -> sockaddr_in
+    {
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = tunnelPort.bigEndian
+        address.sin_port = port.bigEndian
         inet_pton(AF_INET, tunnelHost, &address.sin_addr)
         return address
-    }()
-    
+    }
+
     private let pairingFileData: Data
     
     // idevice calls block their thread, so they all run on this shared background queue one at a time.
@@ -180,12 +180,17 @@ final class OnDeviceClient: Sendable
     @concurrent
     static func isReachable() async -> Bool
     {
+        return await PairingPortDiscovery.shared.reachablePort(probe: Self.probe) != nil
+    }
+
+    private static func probe(port: UInt16) async -> Bool
+    {
         // Give up if the device hasn't responded in a second. Normally connects in a few ms.
         let tcpOptions = NWProtocolTCP.Options()
         tcpOptions.connectionTimeout = 1
         
         let isReachable = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            let connection = NWConnection(host: NWEndpoint.Host(tunnelHost), port: NWEndpoint.Port(integerLiteral: tunnelPort), using: NWParameters(tls: nil, tcp: tcpOptions))
+            let connection = NWConnection(host: NWEndpoint.Host(tunnelHost), port: NWEndpoint.Port(integerLiteral: port), using: NWParameters(tls: nil, tcp: tcpOptions))
             let queue = DispatchQueue(label: "io.altstore.reachability-probe")
             
             // We can only resume the continuation once, so stop listening for state changes before we do.
@@ -219,7 +224,7 @@ final class OnDeviceClient: Sendable
         
         guard isReachable else
         {
-            Logger.sideload.error("Device not reachable at \(tunnelHost, privacy: .public) — VPN tunnel likely down.")
+            Logger.sideload.error("Device not reachable at \(tunnelHost, privacy: .public):\(port, privacy: .public).")
             return false
         }
         return true
@@ -239,18 +244,18 @@ private extension OnDeviceClient
     func perform<T>(withService service: Service, _ body: @escaping (OpaquePointer) throws -> T) async throws -> T
     {
         // Make sure the device is reachable (Wi-Fi + VPN on) before we touch the tunnel. (This also means a socket error later can't be blamed on the VPN.)
-        guard await Self.isReachable() else { throw OperationError.vpnNotConnected() }
+        guard let port = await PairingPortDiscovery.shared.reachablePort(probe: Self.probe) else { throw OperationError.vpnNotConnected() }
 
         return try await withCheckedThrowingContinuation { continuation in
             Self.queue.async {
-                let result = Result { try self._perform(withService: service, body) }
+                let result = Result { try self._perform(withService: service, port: port, body) }
                 continuation.resume(with: result)
             }
         }
     }
     
     // One complete conversation with the device: opens a new tunnel, connects the requested service, runs the work, and closes everything before returning.
-    func _perform<T>(withService service: Service, _ body: (OpaquePointer) throws -> T) throws -> T
+    func _perform<T>(withService service: Service, port: UInt16, _ body: (OpaquePointer) throws -> T) throws -> T
     {
         // 1. Convert our pairing file data to the form idevice needs.
         var pairingFile: OpaquePointer?
@@ -266,7 +271,7 @@ private extension OnDeviceClient
         defer { rp_pairing_file_free(pairingFile) } // tunnel_create_rppairing only borrows the file, so we have to free it ourselves.
         
         // 2. Open the encrypted tunnel to the device through the VPN and perform the RSD handshake.
-        var address = Self.tunnelAddress
+        var address = Self.tunnelAddress(port: port)
         let addressSize = idevice_socklen_t(MemoryLayout<sockaddr_in>.size)
         
         var adapter: OpaquePointer?
